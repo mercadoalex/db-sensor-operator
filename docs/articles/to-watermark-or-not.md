@@ -156,6 +156,8 @@ I made Pending go away. Not by deleting the state; a sensor can still land there
 
 Measured, on a 100,086-row table in a local cluster: the old default made the sensor blind for 57 seconds before it saw its first live change, because every row had to be read and delivered first. With the non-blocking start, that dropped to 6 seconds, which is just the pod coming up. At 1,750 rows a second, the rate I measured on that run, a 10-million-row table under the old default would be blind for something like an hour and a half. I didn't run that table; I'm extrapolating, and I'm saying so instead of quietly presenting it as measured. But it's the right order of magnitude to explain why the fix mattered more than a 51-second improvement on a small table would suggest.
 
+One honest thing before I close: I measured that the stream repair works, in a lab, on a scenario I built myself. What I don't know is how often a real incident looks like that scenario: a value that looks valid but is wrong, on a subset of rows, while good writes keep arriving. If you've shipped a bad migration, a runaway job, or a bug that quietly corrupted part of a table, was it like that, or was it something a database constraint already would have caught? I'd genuinely like to know. Reply or DM me; that answer matters more to me right now than any more benchmarks.
+
 That's the whole article. The rest is just me telling you how I got here, which you already read. And that's the point of building in public: you ship what you understand today, you listen, and you iterate.
 
 ![A simple, flat illustration of a stylized milk cap mushroom on a dark navy background, with a few amber droplets of latex beading from the underside of its cap](ooze.png)
