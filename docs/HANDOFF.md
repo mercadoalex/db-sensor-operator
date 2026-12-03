@@ -1,6 +1,8 @@
 ## Pending, added 2026-11-24 (R8 via the published article)
 
-The "To Watermark, or Not to Watermark" article is published on Medium. Its closing was edited (repo commit `1e8cb90`, `docs/articles/to-watermark-or-not.md` and `to-watermark-medium-version.md`) to ask readers directly the question R9 needs: have they shipped a bad migration/job/bug that corrupted a subset of rows while good writes kept arriving, and was it something a DB constraint would already have caught? The owner is updating the live Medium post with that paragraph.
+The "To Watermark, or Not to Watermark" article is published on Medium. Its closing was edited in the repo (commit `1e8cb90`, `docs/articles/to-watermark-or-not.md` and `to-watermark-medium-version.md`) to ask readers directly the question R9 needs: have they shipped a bad migration/job/bug that corrupted a subset of rows while good writes kept arriving, and was it something a DB constraint would already have caught?
+
+**Still open: the live Medium post itself does not have this paragraph yet.** The owner cannot edit it right now and will paste the new closing paragraph into the published post later. Until then, only the repo copy has the question; readers of the live article do not see it.
 
 Next, if replies come in: capture them with `docs/research/r8-capture-sheet.md` (abbreviated, since these are comments/DMs, not 10-minute conversations) and fold results into `docs/research/STATUS.md` sub-question 1 / the R9 criterion, same honesty standard as the postmortem and invariant-classification write-ups (don't force-fit a reply into "yes" if it's ambiguous).
 
