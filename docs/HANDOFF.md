@@ -1,3 +1,9 @@
+## Pending, added 2026-11-24 (R8 via the published article)
+
+The "To Watermark, or Not to Watermark" article is published on Medium. Its closing was edited (repo commit `1e8cb90`, `docs/articles/to-watermark-or-not.md` and `to-watermark-medium-version.md`) to ask readers directly the question R9 needs: have they shipped a bad migration/job/bug that corrupted a subset of rows while good writes kept arriving, and was it something a DB constraint would already have caught? The owner is updating the live Medium post with that paragraph.
+
+Next, if replies come in: capture them with `docs/research/r8-capture-sheet.md` (abbreviated, since these are comments/DMs, not 10-minute conversations) and fold results into `docs/research/STATUS.md` sub-question 1 / the R9 criterion, same honesty standard as the postmortem and invariant-classification write-ups (don't force-fit a reply into "yes" if it's ambiguous).
+
 # Handoff: snapshot policy, phase B3 (inspection)
 
 Merged to `main`. The kind end-to-end passed on 2026-10-31 (15 checks, `bench/experiments/inspection-e2e`). The inspection is off by default, so nothing changes for anyone who does not enable it.
