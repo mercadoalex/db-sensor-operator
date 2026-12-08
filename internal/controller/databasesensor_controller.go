@@ -426,9 +426,15 @@ func (r *DatabaseSensorReconciler) maybeAlert(ctx context.Context, sensor *senso
 
 	composite, buildErr := sink.BuildSinks(ctx, r.Client, sensor)
 	if buildErr != nil {
-		if errors.Is(buildErr, sink.ErrDatadogSecretMissing) {
-			// Soft: skip Datadog, keep fanning out the rest. Not a Failed phase.
-			log.Info("Skipped Datadog sink; secret not found", "sensor", sensor.Name, "namespace", sensor.Namespace)
+		if errors.Is(buildErr, sink.ErrDatadogSecretMissing) || errors.Is(buildErr, sink.ErrWebhookURLRejected) {
+			// Soft: skip the affected sink, keep fanning out the rest. Not a Failed phase.
+			if errors.Is(buildErr, sink.ErrDatadogSecretMissing) {
+				log.Info("Skipped Datadog sink; secret not found", "sensor", sensor.Name, "namespace", sensor.Namespace)
+			}
+			if errors.Is(buildErr, sink.ErrWebhookURLRejected) {
+				log.Info("Skipped webhook sink; the URL is not allowed by the webhook policy",
+					"sensor", sensor.Name, "namespace", sensor.Namespace, "reason", buildErr.Error())
+			}
 		} else {
 			log.Error(buildErr, "Failed to build alert sinks", "sensor", sensor.Name)
 		}

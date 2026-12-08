@@ -20,6 +20,9 @@
 #   --stop           send nothing (just a hint) — to show the NoEvents path, simply
 #                    stop running this script and watch lag climb / status change
 #
+# NOTE: /cdc is authenticated by default (fail closed). For this demo start the operator with
+# --allow-unauthenticated-http (demo clusters only; see docs/security.md), or send signed requests.
+#
 # Env:
 #   URL      ingestion base (default http://localhost:8080) — port-forward first
 #   DB       source db label   (default demo-postgres)

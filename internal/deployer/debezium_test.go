@@ -269,3 +269,44 @@ func TestBuildDebeziumServer_MySQLHasNoHeartbeat(t *testing.T) {
 	sensor.Spec.Heartbeat = &sensoriov1.HeartbeatConfig{IntervalSeconds: &v}
 	assert.Equal(t, int32(0), HeartbeatSeconds(sensor))
 }
+
+func httpSensor() *sensoriov1.DatabaseSensor {
+	s := newSensor("postgresql", "public.orders")
+	s.Spec.Transport = &sensoriov1.TransportConfig{
+		Type: "http",
+		HTTP: &sensoriov1.HTTPTransport{URL: "https://op.db-sensor.svc:8080/cdc"},
+	}
+	return s
+}
+
+func withSigningSecret(t *testing.T, name string) {
+	t.Helper()
+	SetCDCSigningSecretName(name)
+	t.Cleanup(func() { SetCDCSigningSecretName("") })
+}
+
+func TestBuildDebeziumServer_SigningWiredByReference(t *testing.T) {
+	withSigningSecret(t, "lactifluus-cdc-signing")
+	obj, err := BuildDebeziumServer(httpSensor())
+	require.NoError(t, err)
+
+	cfg, _, _ := unstructured.NestedMap(obj.Object, "spec", "sink", "config")
+	assert.Equal(t, "standard-webhooks", cfg["authentication.type"])
+	assert.Equal(t, "${CDC_secret}", cfg["authentication.webhook.secret"])
+
+	from, _, _ := unstructured.NestedSlice(obj.Object, "spec", "runtime", "environment", "from")
+	require.Len(t, from, 2)
+	entry := from[1].(map[string]any)
+	assert.Equal(t, "CDC_", entry["prefix"])
+	assert.Equal(t, "lactifluus-cdc-signing", entry["secretRef"].(map[string]any)["name"])
+}
+
+func TestBuildDebeziumServer_NoSigningWhenDisabled(t *testing.T) {
+	SetCDCSigningSecretName("")
+	obj, err := BuildDebeziumServer(httpSensor())
+	require.NoError(t, err)
+	cfg, _, _ := unstructured.NestedMap(obj.Object, "spec", "sink", "config")
+	assert.NotContains(t, cfg, "authentication.type")
+	from, _, _ := unstructured.NestedSlice(obj.Object, "spec", "runtime", "environment", "from")
+	assert.Len(t, from, 1)
+}

@@ -122,6 +122,7 @@ func newFakeClient(t *testing.T, objs ...client.Object) client.Client {
 }
 
 func TestBuildSinksWebhookOnly(t *testing.T) {
+	allowLoopbackWebhooks(t)
 	sensor := sensorWith(sensoriov1.SinkConfig{
 		Type:    sinkTypeWebhook,
 		Webhook: &sensoriov1.WebhookSink{Enabled: true, URL: testWebhookURL},
@@ -166,6 +167,7 @@ func TestBuildSinksDatadogSingleEntryFallback(t *testing.T) {
 }
 
 func TestBuildSinksAllActivatesConfigured(t *testing.T) {
+	allowLoopbackWebhooks(t)
 	sensor := sensorWith(sensoriov1.SinkConfig{
 		Type:    sinkTypeAll,
 		Webhook: &sensoriov1.WebhookSink{Enabled: true, URL: testWebhookURL},
@@ -196,6 +198,7 @@ func TestBuildSinksDisabledFlagsExcluded(t *testing.T) {
 }
 
 func TestBuildSinksDatadogSecretMissingIsSoft(t *testing.T) {
+	allowLoopbackWebhooks(t)
 	sensor := sensorWith(sensoriov1.SinkConfig{
 		Type:    sinkTypeAll,
 		Webhook: &sensoriov1.WebhookSink{Enabled: true, URL: testWebhookURL},
@@ -222,4 +225,14 @@ func TestBuildSinksPrometheusIsPassive(t *testing.T) {
 	comp, err := BuildSinks(context.Background(), c, sensor)
 	require.NoError(t, err)
 	assert.Equal(t, 0, comp.Len(), "prometheus is passive: no active sink in the composite")
+}
+
+// allowLoopbackWebhooks relaxes the webhook URL policy so tests can target
+// httptest servers (loopback, plain http). The default policy is covered in
+// urlpolicy_test.go.
+func allowLoopbackWebhooks(t *testing.T) {
+	t.Helper()
+	old := CurrentWebhookPolicy()
+	SetWebhookPolicy(WebhookPolicy{AllowPrivateNetworks: true, AllowInsecureHTTP: true})
+	t.Cleanup(func() { SetWebhookPolicy(old) })
 }

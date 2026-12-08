@@ -43,7 +43,9 @@ func newTestServer(t *testing.T, gate *dashboard.Gate, buf *dashboard.RingBuffer
 	pipe := &events.Pipeline{Exporter: exp, Recorder: buf}
 	httpc := &events.HTTPConsumer{}
 	cdcH := httpc.Handler(pipe.Handle)
-	srv := dashboard.NewServer(":0", exp.Handler(), cdcH, buf, gate)
+	// These tests exercise behavior, not authentication (see auth_test.go), so they opt in
+	// to unauthenticated access explicitly.
+	srv := dashboard.NewServer(":0", exp.Handler(), cdcH, buf, gate, dashboard.WithAllowUnauthenticated(true))
 	return srv, exp
 }
 

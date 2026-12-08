@@ -36,6 +36,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -75,6 +76,33 @@ const (
 // resolves the ${...} expression from the pod environment, which the deployer
 // populates from the referenced Secret via spec.runtime.environment.from.
 const passwordPlaceholder = "${" + secretEnvPrefix + passwordSecretKey + "}"
+
+// CDC request signing (Standard Webhooks).
+//
+// When the operator verifies signatures on /cdc, the DebeziumServer it deploys must sign its
+// requests. Debezium's HTTP sink supports this with authentication.type=standard-webhooks and a
+// shared secret. The secret value is never written into the DebeziumServer: like the database
+// password, it is exposed to the pod as an environment variable from a Secret in the sensor's
+// namespace (cdcSigningEnvPrefix + cdcSigningSecretKey) and referenced by ${...}.
+const (
+	cdcSigningEnvPrefix = "CDC_"
+	cdcSigningSecretKey = "secret"
+	cdcSigningRef       = "${" + cdcSigningEnvPrefix + cdcSigningSecretKey + "}"
+)
+
+var cdcSigningSecretName atomic.Pointer[string]
+
+// SetCDCSigningSecretName sets the name of the Secret, expected in each sensor's namespace with a
+// "secret" key, that holds the CDC signing secret. An empty name turns signing off (the
+// DebeziumServer sends unsigned requests). Call it once at startup.
+func SetCDCSigningSecretName(name string) { cdcSigningSecretName.Store(&name) }
+
+func currentCDCSigningSecretName() string {
+	if p := cdcSigningSecretName.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
 
 // ErrSecretNotFound is returned by EnsureDebeziumServer when the Secret named by
 // spec.database.passwordSecret does not exist (US-1.3). The controller maps it to
@@ -199,11 +227,22 @@ func BuildDebeziumServer(sensor *sensoriov1.DatabaseSensor) (*unstructured.Unstr
 			"secretRef": map[string]any{"name": db.PasswordSecret},
 		},
 	}
+	signingSecret := currentCDCSigningSecretName()
+	if signingSecret != "" {
+		envFrom = append(envFrom, map[string]any{
+			"prefix":    cdcSigningEnvPrefix,
+			"secretRef": map[string]any{"name": signingSecret},
+		})
+	}
 	if err := unstructured.SetNestedSlice(obj.Object, envFrom, "spec", "runtime", "environment", "from"); err != nil {
 		return nil, fmt.Errorf("setting runtime environment: %w", err)
 	}
 
 	sinkType, sinkConfig := sinkFor(sensor)
+	if sinkType == "http" && sinkConfig != nil && signingSecret != "" {
+		sinkConfig["authentication.type"] = "standard-webhooks"
+		sinkConfig["authentication.webhook.secret"] = cdcSigningRef
+	}
 	if err := unstructured.SetNestedField(obj.Object, sinkType, "spec", "sink", "type"); err != nil {
 		return nil, fmt.Errorf("setting sink type: %w", err)
 	}
