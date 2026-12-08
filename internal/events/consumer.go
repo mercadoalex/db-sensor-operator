@@ -52,6 +52,10 @@ import (
 // HTTPConsumer.Start directly (e.g. a test or an alternate wiring).
 const defaultHTTPAddr = ":8080"
 
+// MaxEventBytes bounds one HTTP-delivered CDC event (1 MiB). A Debezium change event is far
+// smaller; the limit stops a caller from exhausting memory with an endless body.
+const MaxEventBytes = 1 << 20
+
 // Consumer receives CDC events from a transport and delivers each parsed event
 // to handler. Start blocks until ctx is cancelled (or the transport ends) and
 // returns any non-shutdown error.
@@ -111,8 +115,12 @@ func (h *HTTPConsumer) Handler(handler func(CDCEvent)) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		body, err := io.ReadAll(r.Body)
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxEventBytes))
 		if err != nil {
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "cannot read body", http.StatusBadRequest)
 			return
 		}

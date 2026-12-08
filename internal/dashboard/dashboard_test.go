@@ -43,7 +43,9 @@ func newTestServer(t *testing.T, gate *dashboard.Gate, buf *dashboard.RingBuffer
 	pipe := &events.Pipeline{Exporter: exp, Recorder: buf}
 	httpc := &events.HTTPConsumer{}
 	cdcH := httpc.Handler(pipe.Handle)
-	srv := dashboard.NewServer(":0", exp.Handler(), cdcH, buf, gate)
+	// These tests exercise behavior, not authentication (see auth_test.go), so they opt in
+	// to unauthenticated access explicitly.
+	srv := dashboard.NewServer(":0", exp.Handler(), cdcH, buf, gate, dashboard.WithAllowUnauthenticated(true))
 	return srv, exp
 }
 
@@ -55,7 +57,7 @@ func TestDashboardGatedOff(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	for _, path := range []string{"/dashboard", "/dashboard/logo", "/api/events"} {
+	for _, path := range []string{dashboardPath, logoPath, eventsPath} {
 		resp, err := http.Get(ts.URL + path)
 		require.NoError(t, err)
 		_ = resp.Body.Close()
@@ -72,7 +74,7 @@ func TestDashboardGatedOnServesHTML(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/dashboard")
+	resp, err := http.Get(ts.URL + dashboardPath)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -84,7 +86,7 @@ func TestDashboardGatedOnServesHTML(t *testing.T) {
 	assert.Contains(t, html, "chart.js", "page must reference the Chart.js CDN script")
 	assert.Contains(t, html, "/api/events", "page must fetch the events API")
 	assert.Contains(t, html, "/metrics", "page must fetch metrics")
-	assert.Contains(t, html, "/dashboard/logo", "page must reference the branded logo")
+	assert.Contains(t, html, logoPath, "page must reference the branded logo")
 }
 
 func TestDashboardLogoServedWhenEnabled(t *testing.T) {
@@ -96,7 +98,7 @@ func TestDashboardLogoServedWhenEnabled(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/dashboard/logo")
+	resp, err := http.Get(ts.URL + logoPath)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -120,7 +122,7 @@ func TestEventsAPIReturnsRecordedEvents(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/api/events")
+	resp, err := http.Get(ts.URL + eventsPath)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -143,7 +145,7 @@ func TestEventsAPIEmptyArray(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/api/events")
+	resp, err := http.Get(ts.URL + eventsPath)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)

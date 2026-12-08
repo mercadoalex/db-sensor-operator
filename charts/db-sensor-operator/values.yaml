@@ -29,6 +29,12 @@ manager:
   ## /healthz and /readyz on port 8080. This is distinct from the manager's
   ## kube-RBAC-protected metrics server (:8443) and health probes (:8081).
   ##
+  ## /cdc and /dashboard FAIL CLOSED (503) unless authentication is configured. Add, e.g.:
+  ##   --cdc-webhook-secret-file=/etc/lactifluus/cdc/secret      (Standard Webhooks signature on /cdc)
+  ##   --dashboard-token-file=/etc/lactifluus/dashboard/token    (Bearer token, or Basic password)
+  ## and mount the files with extraVolumes/extraVolumeMounts. For a throwaway demo only:
+  ##   --allow-unauthenticated-http
+  ## See docs/security.md.
   args:
     - --leader-elect
     - --operator-http-bind-address=:8080

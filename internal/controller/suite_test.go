@@ -38,6 +38,7 @@ import (
 
 	sensoriov1 "github.com/mercadoalex/db-sensor-operator/api/v1"
 	"github.com/mercadoalex/db-sensor-operator/internal/deployer"
+	"github.com/mercadoalex/db-sensor-operator/internal/sink"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -59,6 +60,9 @@ func TestControllers(t *testing.T) {
 }
 
 var _ = BeforeSuite(func() {
+	// Tests use httptest webhook servers (loopback, plain http).
+	sink.SetWebhookPolicy(sink.WebhookPolicy{AllowPrivateNetworks: true, AllowInsecureHTTP: true})
+
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))
 
 	ctx, cancel = context.WithCancel(context.TODO())

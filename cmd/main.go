@@ -51,8 +51,10 @@ import (
 	"github.com/mercadoalex/db-sensor-operator/internal/deployer"
 	"github.com/mercadoalex/db-sensor-operator/internal/events"
 	"github.com/mercadoalex/db-sensor-operator/internal/health"
+	"github.com/mercadoalex/db-sensor-operator/internal/httpauth"
 	"github.com/mercadoalex/db-sensor-operator/internal/inspection"
 	"github.com/mercadoalex/db-sensor-operator/internal/metrics"
+	"github.com/mercadoalex/db-sensor-operator/internal/sink"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -97,6 +99,8 @@ func main() {
 	var secureMetrics bool
 	var enableHTTP2 bool
 	var operatorHTTPBindAddress string
+	var cdcWebhookSecretFile, dashboardTokenFile, cdcSigningSecretName string
+	var allowUnauthenticatedHTTP, webhookAllowPrivate, webhookAllowInsecure bool
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -122,6 +126,24 @@ func main() {
 			"/dashboard and /api/events (when a sensor enables the dashboard), /cdc (HTTP CDC "+
 			"ingestion), and /healthz,/readyz. Distinct from --metrics-bind-address and "+
 			"--health-probe-bind-address. Empty disables the server (e.g. for tests).")
+	flag.StringVar(&cdcWebhookSecretFile, "cdc-webhook-secret-file", "",
+		"File holding the Standard Webhooks signing secret (base64, 24-64 bytes, optional whsec_ prefix). "+
+			"When set, /cdc accepts only requests signed with it. Mount it from a Secret.")
+	flag.StringVar(&cdcSigningSecretName, "cdc-signing-secret-name", "",
+		"Name of the Secret, expected in each DatabaseSensor's namespace with a \"secret\" key, that the "+
+			"deployed Debezium Server uses to sign its requests to /cdc. Defaults to lactifluus-cdc-signing "+
+			"when --cdc-webhook-secret-file is set.")
+	flag.StringVar(&dashboardTokenFile, "dashboard-token-file", "",
+		"File holding the token that protects /dashboard and /api/events (at least 24 characters). "+
+			"Sent as a Bearer token or as the password of HTTP Basic authentication. Mount it from a Secret.")
+	flag.BoolVar(&allowUnauthenticatedHTTP, "allow-unauthenticated-http", false,
+		"Serve /cdc and the dashboard without authentication when no secret or token file is configured. "+
+			"For local development only; without this flag an unconfigured endpoint answers 503.")
+	flag.BoolVar(&webhookAllowPrivate, "webhook-allow-private-networks", false,
+		"Allow webhook alerts to loopback and private-network addresses (for example a service inside the "+
+			"cluster). Link-local addresses, including the cloud metadata service, are always refused.")
+	flag.BoolVar(&webhookAllowInsecure, "webhook-allow-insecure-http", false,
+		"Allow http:// webhook URLs. Alerts are then sent unencrypted.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -129,6 +151,17 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	// Webhook alerts may only go where the policy allows, and the Debezium Server the operator
+	// deploys signs its /cdc requests when the operator verifies them.
+	sink.SetWebhookPolicy(sink.WebhookPolicy{
+		AllowPrivateNetworks: webhookAllowPrivate,
+		AllowInsecureHTTP:    webhookAllowInsecure,
+	})
+	if cdcWebhookSecretFile != "" && cdcSigningSecretName == "" {
+		cdcSigningSecretName = "lactifluus-cdc-signing"
+	}
+	deployer.SetCDCSigningSecretName(cdcSigningSecretName)
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -280,7 +313,47 @@ func main() {
 		if httpc, ok := consumer.(*events.HTTPConsumer); ok {
 			cdcHandler = httpc.Handler(pipeline.Handle)
 		}
-		server := dashboard.NewServer(operatorHTTPBindAddress, exp.Handler(), cdcHandler, buf, gate)
+		var serverOpts []dashboard.ServerOption
+		if cdcWebhookSecretFile != "" {
+			secret, err := httpauth.ReadSecretFile(cdcWebhookSecretFile)
+			if err != nil {
+				setupLog.Error(err, "Failed to read the CDC webhook secret")
+				os.Exit(1)
+			}
+			verifier, err := httpauth.NewWebhookVerifier(secret)
+			if err != nil {
+				setupLog.Error(err, "Invalid CDC webhook secret")
+				os.Exit(1)
+			}
+			serverOpts = append(serverOpts, dashboard.WithCDCAuth(verifier.Middleware))
+			setupLog.Info("CDC ingestion requires a Standard Webhooks signature",
+				"signingSecretName", cdcSigningSecretName)
+		}
+		if dashboardTokenFile != "" {
+			token, err := httpauth.ReadSecretFile(dashboardTokenFile)
+			if err != nil {
+				setupLog.Error(err, "Failed to read the dashboard token")
+				os.Exit(1)
+			}
+			auth, err := httpauth.NewTokenAuth(token)
+			if err != nil {
+				setupLog.Error(err, "Invalid dashboard token")
+				os.Exit(1)
+			}
+			serverOpts = append(serverOpts, dashboard.WithDashboardAuth(auth.Middleware))
+			setupLog.Info("The dashboard requires a token")
+		}
+		if allowUnauthenticatedHTTP {
+			serverOpts = append(serverOpts, dashboard.WithAllowUnauthenticated(true))
+			if cdcWebhookSecretFile == "" || dashboardTokenFile == "" {
+				setupLog.Info("WARNING: --allow-unauthenticated-http is set. /cdc and/or the dashboard accept " +
+					"requests from anyone who can reach this port. Use only for local development.")
+			}
+		} else if cdcWebhookSecretFile == "" || dashboardTokenFile == "" {
+			setupLog.Info("/cdc and the dashboard are not served until authentication is configured " +
+				"(--cdc-webhook-secret-file, --dashboard-token-file), or --allow-unauthenticated-http is set for local development")
+		}
+		server := dashboard.NewServer(operatorHTTPBindAddress, exp.Handler(), cdcHandler, buf, gate, serverOpts...)
 		if err := mgr.Add(server); err != nil {
 			setupLog.Error(err, "Failed to add operator HTTP server runnable")
 			os.Exit(1)

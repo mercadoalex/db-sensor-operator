@@ -92,6 +92,29 @@ type Server struct {
 	mux  *http.ServeMux
 	gate *Gate
 	buf  *RingBuffer
+
+	cdcAuth       Middleware
+	dashboardAuth Middleware
+	allowUnauth   bool
+}
+
+// Middleware wraps a handler with an authentication check.
+type Middleware func(http.Handler) http.Handler
+
+// ServerOption configures a Server.
+type ServerOption func(*Server)
+
+// WithCDCAuth protects /cdc with mw (for example a Standard Webhooks verifier).
+func WithCDCAuth(mw Middleware) ServerOption { return func(s *Server) { s.cdcAuth = mw } }
+
+// WithDashboardAuth protects /dashboard, /dashboard/logo and /api/events with mw.
+func WithDashboardAuth(mw Middleware) ServerOption { return func(s *Server) { s.dashboardAuth = mw } }
+
+// WithAllowUnauthenticated serves /cdc and the dashboard without authentication when no
+// middleware is configured for them. Without it, an endpoint that has no authentication
+// configured answers 503 and does nothing. Use it only for local development.
+func WithAllowUnauthenticated(allow bool) ServerOption {
+	return func(s *Server) { s.allowUnauth = allow }
 }
 
 // NewServer builds the operator HTTP server. metricsH is the always-on
@@ -99,31 +122,74 @@ type Server struct {
 // handler mounted at /cdc (may be nil to omit the route); buf supplies
 // /api/events; gate guards /dashboard and /api/events. The returned Server is a
 // manager.Runnable.
-func NewServer(addr string, metricsH, cdcH http.Handler, buf *RingBuffer, gate *Gate) *Server {
+//
+// /cdc and the dashboard fail closed: without authentication configured (see
+// WithCDCAuth, WithDashboardAuth) they answer 503, unless WithAllowUnauthenticated is set.
+// /metrics, /healthz and /readyz stay open; restrict them with a NetworkPolicy.
+func NewServer(addr string, metricsH, cdcH http.Handler, buf *RingBuffer, gate *Gate, opts ...ServerOption) *Server {
 	s := &Server{
 		addr: addr,
 		mux:  http.NewServeMux(),
 		gate: gate,
 		buf:  buf,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
 
 	// Always-on: /metrics (US-3.1 / ADR-04).
 	if metricsH != nil {
 		s.mux.Handle("/metrics", metricsH)
 	}
-	// Always-on: CDC ingestion (replaces the standalone :8081 HTTP consumer).
+	// CDC ingestion (replaces the standalone :8081 HTTP consumer). Authenticated unless the
+	// operator was explicitly told otherwise.
 	if cdcH != nil {
-		s.mux.Handle("/cdc", cdcH)
+		s.mux.Handle("/cdc", s.protect(s.cdcAuth, cdcH, "CDC ingestion needs authentication: "+
+			"configure --cdc-webhook-secret-file, or pass --allow-unauthenticated-http for local development only"))
 	}
-	// Gated: dashboard page, header logo, and events API (US-6.1/6.2/6.3).
-	s.mux.HandleFunc("/dashboard", s.dashboardHandler)
-	s.mux.HandleFunc("/dashboard/logo", s.logoHandler)
-	s.mux.HandleFunc("/api/events", s.eventsHandler)
+	// Gated: dashboard page, header logo, and events API (US-6.1/6.2/6.3). Off means 404 before
+	// anything else, so a disabled dashboard looks unmounted; on means authenticated.
+	s.mux.Handle("/dashboard", s.dashboardRoute(http.HandlerFunc(s.dashboardHandler)))
+	s.mux.Handle("/dashboard/logo", s.dashboardRoute(http.HandlerFunc(s.logoHandler)))
+	s.mux.Handle("/api/events", s.dashboardRoute(http.HandlerFunc(s.eventsHandler)))
 	// Always-on: trivial liveness/readiness pings for this port.
 	s.mux.HandleFunc("/healthz", pingHandler)
 	s.mux.HandleFunc("/readyz", pingHandler)
 
 	return s
+}
+
+// protect applies mw to h. With no mw, it serves h only when unauthenticated access was
+// explicitly allowed; otherwise it answers 503 with msg.
+func (s *Server) protect(mw Middleware, h http.Handler, msg string) http.Handler {
+	switch {
+	case mw != nil:
+		return mw(h)
+	case s.allowUnauth:
+		return h
+	default:
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, msg, http.StatusServiceUnavailable)
+		})
+	}
+}
+
+// dashboardRoute serves h only while the dashboard is enabled (404 otherwise), and only to
+// authenticated callers. Responses are not cacheable and cannot be framed or sniffed.
+func (s *Server) dashboardRoute(h http.Handler) http.Handler {
+	guarded := s.protect(s.dashboardAuth, h, "the dashboard needs authentication: "+
+		"configure --dashboard-token-file, or pass --allow-unauthenticated-http for local development only")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.gate == nil || !s.gate.Enabled() {
+			http.NotFound(w, r)
+			return
+		}
+		hdr := w.Header()
+		hdr.Set("X-Content-Type-Options", "nosniff")
+		hdr.Set("X-Frame-Options", "DENY")
+		hdr.Set("Referrer-Policy", "no-referrer")
+		guarded.ServeHTTP(w, r)
+	})
 }
 
 // Handler exposes the server's mux for in-process testing (httptest) without
@@ -169,6 +235,7 @@ func (s *Server) eventsHandler(w http.ResponseWriter, r *http.Request) {
 		out = []Event{}
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	if err := json.NewEncoder(w).Encode(out); err != nil {
 		logf.FromContext(r.Context()).Error(err, "Failed to encode events response")
 	}
@@ -187,7 +254,15 @@ func pingHandler(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) Start(ctx context.Context) error {
 	log := logf.FromContext(ctx)
 
-	srv := &http.Server{Addr: s.addr, Handler: s.mux}
+	srv := &http.Server{
+		Addr:              s.addr,
+		Handler:           s.mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
 
 	errCh := make(chan error, 1)
 	go func() {

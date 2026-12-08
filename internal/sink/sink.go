@@ -166,7 +166,14 @@ func BuildSinks(ctx context.Context, c client.Client, sensor *sensoriov1.Databas
 
 	// Webhook sink: active when selected, enabled, and a URL is configured.
 	if wantWebhook && cfg.Webhook != nil && cfg.Webhook.Enabled && cfg.Webhook.URL != "" {
-		sinks = append(sinks, NewWebhookSink(cfg.Webhook.URL, cfg.Webhook.TriggerOn, nil))
+		policy := CurrentWebhookPolicy()
+		if err := ValidateWebhookURL(cfg.Webhook.URL, policy); err != nil {
+			// Soft: skip the webhook, keep the other sinks. The URL is not echoed (it can carry a
+			// token in its path or query).
+			softErr = errors.Join(softErr, err)
+		} else {
+			sinks = append(sinks, NewWebhookSink(cfg.Webhook.URL, cfg.Webhook.TriggerOn, newSafeClient(policy)))
+		}
 	}
 
 	// Datadog sink: active when selected and enabled. Secrets are resolved now;
@@ -175,7 +182,7 @@ func BuildSinks(ctx context.Context, c client.Client, sensor *sensoriov1.Databas
 	if wantDatadog && cfg.Datadog != nil && cfg.Datadog.Enabled {
 		apiKey, appKey, err := resolveDatadogKeys(ctx, c, sensor.Namespace, cfg.Datadog)
 		if err != nil {
-			softErr = err
+			softErr = errors.Join(softErr, err)
 		} else {
 			sinks = append(sinks, NewDatadogSink("", apiKey, appKey, cfg.Datadog.Tags, nil))
 		}
