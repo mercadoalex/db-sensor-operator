@@ -39,6 +39,7 @@ import (
 const (
 	eventsPath    = "/api/events"
 	dashboardPath = "/dashboard"
+	logoPath      = "/dashboard/logo"
 )
 
 const (
@@ -120,7 +121,7 @@ func TestUnconfiguredEndpointsFailClosed(t *testing.T) {
 	assert.Contains(t, msg, "--cdc-webhook-secret-file")
 	assert.Empty(t, f.buf.Recent(), "an unauthenticated event must not be recorded")
 
-	for _, path := range []string{dashboardPath, "/dashboard/logo", eventsPath} {
+	for _, path := range []string{dashboardPath, logoPath, eventsPath} {
 		code, _, msg := f.status(t, http.MethodGet, path, "", nil)
 		assert.Equal(t, http.StatusServiceUnavailable, code, path)
 		assert.Contains(t, msg, "--dashboard-token-file", path)
@@ -130,7 +131,7 @@ func TestUnconfiguredEndpointsFailClosed(t *testing.T) {
 func TestDisabledDashboardIs404EvenWithoutAuth(t *testing.T) {
 	f := newFixture(t, false)
 	defer f.close()
-	for _, path := range []string{dashboardPath, "/dashboard/logo", eventsPath} {
+	for _, path := range []string{dashboardPath, logoPath, eventsPath} {
 		code, _, _ := f.status(t, http.MethodGet, path, "", nil)
 		assert.Equal(t, http.StatusNotFound, code, "%s: a disabled dashboard must look unmounted, not 401 or 503", path)
 	}
@@ -150,7 +151,7 @@ func TestMetricsAndHealthStayOpen(t *testing.T) {
 func TestDashboardRequiresTheToken(t *testing.T) {
 	f := newFixture(t, true, tokenOpt(t))
 	defer f.close()
-	for _, path := range []string{dashboardPath, "/dashboard/logo", eventsPath} {
+	for _, path := range []string{dashboardPath, logoPath, eventsPath} {
 		code, hdr, _ := f.status(t, http.MethodGet, path, "", nil)
 		assert.Equal(t, http.StatusUnauthorized, code, path)
 		assert.Contains(t, hdr.Get("WWW-Authenticate"), "Basic", path)
