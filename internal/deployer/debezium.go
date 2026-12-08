@@ -90,6 +90,9 @@ const (
 	cdcSigningRef       = "${" + cdcSigningEnvPrefix + cdcSigningSecretKey + "}"
 )
 
+// sinkTypeHTTP is the Debezium Server sink (and DatabaseSensor transport) type for HTTP delivery.
+const sinkTypeHTTP = "http"
+
 var cdcSigningSecretName atomic.Pointer[string]
 
 // SetCDCSigningSecretName sets the name of the Secret, expected in each sensor's namespace with a
@@ -239,7 +242,7 @@ func BuildDebeziumServer(sensor *sensoriov1.DatabaseSensor) (*unstructured.Unstr
 	}
 
 	sinkType, sinkConfig := sinkFor(sensor)
-	if sinkType == "http" && sinkConfig != nil && signingSecret != "" {
+	if sinkType == sinkTypeHTTP && sinkConfig != nil && signingSecret != "" {
 		sinkConfig["authentication.type"] = "standard-webhooks"
 		sinkConfig["authentication.webhook.secret"] = cdcSigningRef
 	}
@@ -321,9 +324,9 @@ func applyPersistentOffsets(obj *unstructured.Unstructured) error {
 // placeholder: delivering to Kafka is not wired by the deployer.
 func sinkFor(sensor *sensoriov1.DatabaseSensor) (string, map[string]any) {
 	t := sensor.Spec.Transport
-	if t == nil || t.Type == "" || t.Type == "http" {
+	if t == nil || t.Type == "" || t.Type == sinkTypeHTTP {
 		if t != nil && t.HTTP != nil && t.HTTP.URL != "" {
-			return "http", map[string]any{"url": t.HTTP.URL}
+			return sinkTypeHTTP, map[string]any{"url": t.HTTP.URL}
 		}
 	}
 	return "none", nil

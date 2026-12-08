@@ -142,8 +142,7 @@ func (v *WebhookVerifier) Middleware(next http.Handler) http.Handler {
 
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
 		if err != nil {
-			var tooBig *http.MaxBytesError
-			if errors.As(err, &tooBig) {
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 				return
 			}
@@ -174,7 +173,7 @@ func (v *WebhookVerifier) Middleware(next http.Handler) http.Handler {
 func (v *WebhookVerifier) validSignature(header, id string, ts int64, body []byte) bool {
 	expected := v.Sign(id, ts, body)
 	ok := false
-	for _, candidate := range strings.Fields(header) {
+	for candidate := range strings.FieldsSeq(header) {
 		// Compare every candidate so the time does not depend on which one matches.
 		if subtle.ConstantTimeCompare([]byte(candidate), []byte(expected)) == 1 {
 			ok = true

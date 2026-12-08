@@ -57,7 +57,7 @@ func TestDashboardGatedOff(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	for _, path := range []string{"/dashboard", "/dashboard/logo", "/api/events"} {
+	for _, path := range []string{"/dashboard", "/dashboard/logo", eventsPath} {
 		resp, err := http.Get(ts.URL + path)
 		require.NoError(t, err)
 		_ = resp.Body.Close()
@@ -122,7 +122,7 @@ func TestEventsAPIReturnsRecordedEvents(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/api/events")
+	resp, err := http.Get(ts.URL + eventsPath)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -145,7 +145,7 @@ func TestEventsAPIEmptyArray(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/api/events")
+	resp, err := http.Get(ts.URL + eventsPath)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)

@@ -36,6 +36,8 @@ import (
 	"github.com/mercadoalex/db-sensor-operator/internal/metrics"
 )
 
+const eventsPath = "/api/events"
+
 const (
 	authToken = "dashboard-token-0123456789abcdef"
 	validBody = `{"payload":{"op":"c","ts_ms":1,"source":{"db":"pg","table":"orders"}}}`
@@ -74,7 +76,7 @@ func (f fixture) status(t *testing.T, method, path, body string, mutate func(*ht
 	}
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, resp.Header, string(data)
@@ -115,7 +117,7 @@ func TestUnconfiguredEndpointsFailClosed(t *testing.T) {
 	assert.Contains(t, msg, "--cdc-webhook-secret-file")
 	assert.Empty(t, f.buf.Recent(), "an unauthenticated event must not be recorded")
 
-	for _, path := range []string{"/dashboard", "/dashboard/logo", "/api/events"} {
+	for _, path := range []string{"/dashboard", "/dashboard/logo", eventsPath} {
 		code, _, msg := f.status(t, http.MethodGet, path, "", nil)
 		assert.Equal(t, http.StatusServiceUnavailable, code, path)
 		assert.Contains(t, msg, "--dashboard-token-file", path)
@@ -125,7 +127,7 @@ func TestUnconfiguredEndpointsFailClosed(t *testing.T) {
 func TestDisabledDashboardIs404EvenWithoutAuth(t *testing.T) {
 	f := newFixture(t, false)
 	defer f.close()
-	for _, path := range []string{"/dashboard", "/dashboard/logo", "/api/events"} {
+	for _, path := range []string{"/dashboard", "/dashboard/logo", eventsPath} {
 		code, _, _ := f.status(t, http.MethodGet, path, "", nil)
 		assert.Equal(t, http.StatusNotFound, code, "%s: a disabled dashboard must look unmounted, not 401 or 503", path)
 	}
@@ -145,7 +147,7 @@ func TestMetricsAndHealthStayOpen(t *testing.T) {
 func TestDashboardRequiresTheToken(t *testing.T) {
 	f := newFixture(t, true, tokenOpt(t))
 	defer f.close()
-	for _, path := range []string{"/dashboard", "/dashboard/logo", "/api/events"} {
+	for _, path := range []string{"/dashboard", "/dashboard/logo", eventsPath} {
 		code, hdr, _ := f.status(t, http.MethodGet, path, "", nil)
 		assert.Equal(t, http.StatusUnauthorized, code, path)
 		assert.Contains(t, hdr.Get("WWW-Authenticate"), "Basic", path)
@@ -167,14 +169,14 @@ func TestDashboardResponsesCarrySecurityHeaders(t *testing.T) {
 	_, hdr, _ := f.status(t, http.MethodGet, "/dashboard", "", withToken)
 	assert.Equal(t, "nosniff", hdr.Get("X-Content-Type-Options"))
 	assert.Equal(t, "DENY", hdr.Get("X-Frame-Options"))
-	_, hdr, _ = f.status(t, http.MethodGet, "/api/events", "", withToken)
+	_, hdr, _ = f.status(t, http.MethodGet, eventsPath, "", withToken)
 	assert.Equal(t, "no-store", hdr.Get("Cache-Control"))
 }
 
 func TestAllowUnauthenticatedDoesNotWeakenConfiguredAuth(t *testing.T) {
 	f := newFixture(t, true, tokenOpt(t), cdcOpt(t), dashboard.WithAllowUnauthenticated(true))
 	defer f.close()
-	code, _, _ := f.status(t, http.MethodGet, "/api/events", "", nil)
+	code, _, _ := f.status(t, http.MethodGet, eventsPath, "", nil)
 	assert.Equal(t, http.StatusUnauthorized, code, "the opt-out only applies where no authentication is configured")
 	code, _, _ = f.status(t, http.MethodPost, "/cdc", validBody, nil)
 	assert.Equal(t, http.StatusUnauthorized, code)
@@ -209,7 +211,7 @@ func TestCDCRejectsAForgedOrReplayedRequest(t *testing.T) {
 
 	// A delivered event replayed with its own valid signature is not counted twice.
 	mutate := f.sign("msg_2", time.Now(), signedBody)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		code, _, _ = f.status(t, http.MethodPost, "/cdc", signedBody, mutate)
 		assert.Equal(t, http.StatusNoContent, code)
 	}

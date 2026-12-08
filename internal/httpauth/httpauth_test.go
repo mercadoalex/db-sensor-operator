@@ -230,7 +230,7 @@ func TestRejectsAnOversizedBodyWithoutReadingItAll(t *testing.T) {
 func TestReplayCacheIsBounded(t *testing.T) {
 	v := newVerifier(t)
 	now := time.Now()
-	for i := 0; i < maxSeenIDs+50; i++ {
+	for i := range maxSeenIDs + 50 {
 		v.markDelivered("id-"+strconv.Itoa(i), now.Add(time.Duration(i)*time.Millisecond))
 	}
 	assert.LessOrEqual(t, len(v.seen), maxSeenIDs)

@@ -117,8 +117,7 @@ func (h *HTTPConsumer) Handler(handler func(CDCEvent)) http.Handler {
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxEventBytes))
 		if err != nil {
-			var tooBig *http.MaxBytesError
-			if errors.As(err, &tooBig) {
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 				return
 			}
