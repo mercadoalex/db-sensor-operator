@@ -57,7 +57,7 @@ func TestDashboardGatedOff(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	for _, path := range []string{"/dashboard", "/dashboard/logo", eventsPath} {
+	for _, path := range []string{dashboardPath, "/dashboard/logo", eventsPath} {
 		resp, err := http.Get(ts.URL + path)
 		require.NoError(t, err)
 		_ = resp.Body.Close()
@@ -74,7 +74,7 @@ func TestDashboardGatedOnServesHTML(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/dashboard")
+	resp, err := http.Get(ts.URL + dashboardPath)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
