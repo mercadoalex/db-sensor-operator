@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -362,5 +363,26 @@ func TestSinkPushIsNoOp(t *testing.T) {
 	var _ sink.Sink = s
 	if err := s.Push(context.Background(), sink.Metric{Name: "m"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSinkAlertConcurrentWithCloseDoesNotPanic(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		s := NewSink(NewMapper(""), &countingEmitter{}, logr.Discard(), 4)
+		ctx := WithSensor(context.Background(), "shop", "orders-sensor")
+		a := baseAlert()
+		a.Timestamp = time.Now()
+		var wg sync.WaitGroup
+		for g := 0; g < 4; g++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for j := 0; j < 20; j++ {
+					_ = s.Alert(ctx, a)
+				}
+			}()
+		}
+		s.Close(time.Second)
+		wg.Wait()
 	}
 }

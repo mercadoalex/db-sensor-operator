@@ -60,7 +60,8 @@ type Sink struct {
 	queue   chan events.Event
 	done    chan struct{}
 	once    sync.Once
-	closed  atomic.Bool
+	mu      sync.RWMutex // held for reading across the closed check and the send, for writing by Close
+	closed  bool
 
 	queued, sent, refused, overflow, sendErr atomic.Uint64
 }
@@ -119,7 +120,9 @@ func (s *Sink) Alert(ctx context.Context, a sink.Alert) error {
 		}
 		return nil
 	}
-	if s.closed.Load() {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
 		return nil
 	}
 	select {
@@ -143,8 +146,10 @@ func (s *Sink) Stats() Stats {
 // Close stops accepting events, drains the queue (bounded by wait) and stops the worker.
 func (s *Sink) Close(wait time.Duration) {
 	s.once.Do(func() {
-		s.closed.Store(true)
+		s.mu.Lock()
+		s.closed = true
 		close(s.queue)
+		s.mu.Unlock()
 	})
 	select {
 	case <-s.done:

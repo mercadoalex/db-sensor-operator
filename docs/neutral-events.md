@@ -70,3 +70,16 @@ items, cut at a UTF-8 boundary. Every event passes `events.Check` (including the
 screen) before it is queued and again before it is sent. If the screen rejects it, the
 event is dropped (fail closed), only the field and violation code are logged, and a
 counter is raised. A defensive check also refuses `trust_level: internal`.
+
+## Operational notes
+
+- **Observability.** Drops (full queue), refusals (mapper or gate) and send errors are
+  counted in memory and logged (field and code only, never a value). The counters are not
+  exported as Prometheus metrics in this version, so the operator log is the only signal.
+- **Repeated events.** An alert is emitted on every reconcile (about every 30s) while its
+  condition holds, like the webhook and Datadog sinks. A persistent alert therefore produces
+  one event per cycle, each with a new event id. The receiver must deduplicate; the operator
+  does not.
+- **Dry-run is for evaluation only.** Events include the sensor name and `db_host`. They go
+  to stderr (the operator log) or to a file opened in append mode with 0600 permissions that
+  the operator never rotates or size-limits. Do not leave dry-run on in production.
