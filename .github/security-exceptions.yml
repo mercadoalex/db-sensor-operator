@@ -1,0 +1,12 @@
+# Expiring vulnerability exceptions, enforced by scripts/vuln_gate.py.
+#
+# Rules
+#   - One entry per finding id and tool. No wildcards, no blanket ignores.
+#   - Required fields: id, tool, reason, owner, expires (YYYY-MM-DD, at most 90 days ahead).
+#   - Once `expires` passes, the supply-chain workflow fails until the finding is fixed
+#     or the entry is renewed in a pull request with a new reason.
+#   - Delete the entry as soon as the fix lands. The gate warns about entries that match nothing.
+#   - tool is one of: govulncheck, npm-audit, cargo-audit, ids.
+#
+# The jobs that read this file are described at the top of .github/workflows/supply-chain.yml.
+exceptions: []

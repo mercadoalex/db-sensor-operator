@@ -1,0 +1,17 @@
+# Licenses accepted for dependencies, from docs/third-party-code-policy.md ("Allowed" and
+# "Allowed with care" classes). Names are SPDX identifiers. go-licenses
+# (through scripts/go-licenses-all.sh) reads this file.
+#
+# Anything not listed fails the license job: GPL, AGPL, SSPL, BUSL, Commons Clause,
+# non-commercial and "no license". To accept a new license, change this file in a pull
+# request that also records the decision in NOTICE or docs/third-party-code-policy.md.
+Apache-2.0
+MIT
+BSD-2-Clause
+BSD-3-Clause
+ISC
+Unlicense
+CC0-1.0
+0BSD
+# Allowed with care: copyleft per file. Changes to MPL files must be published under MPL.
+MPL-2.0
