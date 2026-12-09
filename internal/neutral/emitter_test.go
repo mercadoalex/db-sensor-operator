@@ -31,7 +31,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
-	"github.com/mercadoalex/titanops/shared/titanops-events"
+	events "github.com/mercadoalex/titanops/shared/titanops-events"
 
 	"github.com/mercadoalex/db-sensor-operator/internal/sink"
 )
@@ -293,7 +293,7 @@ func TestDryRunToFile(t *testing.T) {
 	}
 	a := baseAlert()
 	a.Timestamp = time.Now()
-	if err := s.Alert(WithSensor(context.Background(), "shop", "orders-sensor"), a); err != nil {
+	if err := s.Alert(WithSensor(context.Background(), testNamespace, "orders-sensor"), a); err != nil {
 		t.Fatal(err)
 	}
 	closeFn()
@@ -314,12 +314,12 @@ func (b *blockingEmitter) Emit(context.Context, events.Event) error { <-b.releas
 func TestSinkAlertNeverBlocksAndCountsOverflow(t *testing.T) {
 	be := &blockingEmitter{release: make(chan struct{})}
 	s := NewSink(NewMapper(""), be, logr.Discard(), 1)
-	ctx := WithSensor(context.Background(), "shop", "orders-sensor")
+	ctx := WithSensor(context.Background(), testNamespace, "orders-sensor")
 	a := baseAlert()
 	a.Timestamp = time.Now()
 	done := make(chan struct{})
 	go func() {
-		for i := 0; i < 10; i++ {
+		for range 10 {
 			if err := s.Alert(ctx, a); err != nil {
 				t.Error(err)
 			}
@@ -344,7 +344,7 @@ func TestSinkDropsAndCountsRefused(t *testing.T) {
 	a := baseAlert()
 	a.Timestamp = time.Now()
 	a.Name = "token=abcdefgh1234"
-	if err := s.Alert(WithSensor(context.Background(), "shop", "s"), a); err != nil {
+	if err := s.Alert(WithSensor(context.Background(), testNamespace, "s"), a); err != nil {
 		t.Fatal(err)
 	}
 	// No sensor identity in the context: no subject, dropped.
@@ -367,20 +367,18 @@ func TestSinkPushIsNoOp(t *testing.T) {
 }
 
 func TestSinkAlertConcurrentWithCloseDoesNotPanic(t *testing.T) {
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		s := NewSink(NewMapper(""), &countingEmitter{}, logr.Discard(), 4)
-		ctx := WithSensor(context.Background(), "shop", "orders-sensor")
+		ctx := WithSensor(context.Background(), testNamespace, "orders-sensor")
 		a := baseAlert()
 		a.Timestamp = time.Now()
 		var wg sync.WaitGroup
-		for g := 0; g < 4; g++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for j := 0; j < 20; j++ {
+		for range 4 {
+			wg.Go(func() {
+				for range 20 {
 					_ = s.Alert(ctx, a)
 				}
-			}()
+			})
 		}
 		s.Close(time.Second)
 		wg.Wait()

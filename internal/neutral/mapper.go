@@ -49,14 +49,14 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/mercadoalex/titanops/shared/titanops-events"
+	events "github.com/mercadoalex/titanops/shared/titanops-events"
 
 	"github.com/mercadoalex/db-sensor-operator/internal/sink"
 )
@@ -164,7 +164,7 @@ func (m Mapper) AlertFired(a sink.Alert, id SensorID) (events.Event, error) {
 	if h := safeHost(a.DB); h != "" {
 		attrs["db_host"] = h
 	}
-	ev := newEvidence(evidenceKindAlert, "alert "+name+" fired", attrs)
+	ev := newEvidence("alert "+name+" fired", attrs)
 
 	e, err := m.build(TypeAlertFired, sev, a.Timestamp, subject, []events.Evidence{ev})
 	if err != nil {
@@ -216,8 +216,7 @@ func Guard(e events.Event, opts events.Options) error {
 		return ErrTrustInternal
 	}
 	if err := events.Check(e, opts); err != nil {
-		var ve *events.ValidationError
-		if errors.As(err, &ve) {
+		if ve, ok := errors.AsType[*events.ValidationError](err); ok {
 			return &RefusedError{Violations: ve.Violations}
 		}
 		return fmt.Errorf("neutral: event refused: %w", err)
@@ -251,12 +250,12 @@ func safeHost(h string) string {
 // control and format characters and cut at a UTF-8 boundary, and at most
 // events.MaxAttributes attributes are kept (smallest keys first, so the cut is stable).
 // It does not decide whether a key or value is a secret: that is Guard's job.
-func newEvidence(kind, summary string, attrs map[string]string) events.Evidence {
+func newEvidence(summary string, attrs map[string]string) events.Evidence {
 	keys := make([]string, 0, len(attrs))
 	for k := range attrs {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	if len(keys) > events.MaxAttributes {
 		keys = keys[:events.MaxAttributes]
 	}
@@ -265,7 +264,7 @@ func newEvidence(kind, summary string, attrs map[string]string) events.Evidence 
 		out[k] = cleanText(attrs[k], events.MaxAttributeValueLen)
 	}
 	return events.Evidence{
-		Kind:       kind,
+		Kind:       evidenceKindAlert,
 		Summary:    cleanText(summary, events.MaxSummaryLen),
 		Attributes: out,
 	}

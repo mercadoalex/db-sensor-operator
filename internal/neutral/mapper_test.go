@@ -27,7 +27,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mercadoalex/titanops/shared/titanops-events"
+	events "github.com/mercadoalex/titanops/shared/titanops-events"
 
 	"github.com/mercadoalex/db-sensor-operator/internal/sink"
 )
@@ -47,7 +47,9 @@ func baseAlert() sink.Alert {
 	return sink.Alert{Name: "HighLag", DB: "db.prod.svc", Value: 125.5, Threshold: 60, Timestamp: fixedTime, Severity: sink.SeverityCritical}
 }
 
-var sensor = SensorID{Namespace: "shop", Name: "orders-sensor"}
+const testNamespace = "shop"
+
+var sensor = SensorID{Namespace: testNamespace, Name: "orders-sensor"}
 
 func TestGolden(t *testing.T) {
 	warn := baseAlert()
@@ -134,9 +136,9 @@ func TestSubjectSanitation(t *testing.T) {
 		want events.Subject
 		err  error
 	}{
-		{"valid", sensor, events.Subject{Namespace: "shop", ResourceKind: "DatabaseSensor", ResourceName: "orders-sensor"}, nil},
+		{"valid", sensor, events.Subject{Namespace: testNamespace, ResourceKind: "DatabaseSensor", ResourceName: "orders-sensor"}, nil},
 		{"bad namespace dropped", SensorID{"Shop_NS", "orders"}, events.Subject{ResourceKind: "DatabaseSensor", ResourceName: "orders"}, nil},
-		{"bad name dropped", SensorID{"shop", "Bad Name!"}, events.Subject{Namespace: "shop"}, nil},
+		{"bad name dropped", SensorID{testNamespace, "Bad Name!"}, events.Subject{Namespace: testNamespace}, nil},
 		{"all bad", SensorID{"A B", "x\ny"}, events.Subject{}, ErrNoSubject},
 		{"empty (no context identity)", SensorID{}, events.Subject{}, ErrNoSubject},
 	}
@@ -258,10 +260,10 @@ func TestTruncationAtUTF8Boundary(t *testing.T) {
 
 func TestEvidenceLimits(t *testing.T) {
 	attrs := map[string]string{}
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		attrs["k"+string(rune('a'+i%26))+string(rune('a'+i/26))] = strings.Repeat("x", 900)
 	}
-	ev := newEvidence("alert", strings.Repeat("s", 5000), attrs)
+	ev := newEvidence(strings.Repeat("s", 5000), attrs)
 	if len(ev.Attributes) != events.MaxAttributes || len(ev.Summary) != events.MaxSummaryLen {
 		t.Fatalf("attrs %d summary %d", len(ev.Attributes), len(ev.Summary))
 	}
@@ -276,19 +278,18 @@ func TestEvidenceLimits(t *testing.T) {
 func TestBuildRefusesSecretKeys(t *testing.T) {
 	for _, key := range []string{"api_token", "secret_name", "password", "credential", "auth", "authorization_header"} {
 		t.Run(key, func(t *testing.T) {
-			ev := newEvidence("alert", "x", map[string]string{key: "v"})
+			ev := newEvidence("x", map[string]string{key: "v"})
 			_, err := testMapper().build(TypeAlertFired, events.SeverityMedium, fixedTime,
-				events.Subject{Namespace: "shop"}, []events.Evidence{ev})
-			var re *RefusedError
-			if !errors.As(err, &re) {
+				events.Subject{Namespace: testNamespace}, []events.Evidence{ev})
+			if _, ok := errors.AsType[*RefusedError](err); !ok {
 				t.Fatalf("key %q must be refused, got %v", key, err)
 			}
 		})
 	}
 	// A benign measurement key with a weak word is still accepted.
-	ev := newEvidence("alert", "x", map[string]string{"token_count": "3"})
+	ev := newEvidence("x", map[string]string{"token_count": "3"})
 	if _, err := testMapper().build(TypeAlertFired, events.SeverityMedium, fixedTime,
-		events.Subject{Namespace: "shop"}, []events.Evidence{ev}); err != nil {
+		events.Subject{Namespace: testNamespace}, []events.Evidence{ev}); err != nil {
 		t.Fatalf("token_count: %v", err)
 	}
 }

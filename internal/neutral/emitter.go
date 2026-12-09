@@ -31,7 +31,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/mercadoalex/titanops/shared/titanops-events"
+	events "github.com/mercadoalex/titanops/shared/titanops-events"
 )
 
 const (
@@ -193,8 +193,7 @@ func (h *HTTPEmitter) Emit(ctx context.Context, e events.Event) error {
 	resp, err := h.client.Do(req)
 	if err != nil {
 		// A *url.Error holds the URL, which may carry a secret in its query. Report the cause only.
-		var ue *url.Error
-		if errors.As(err, &ue) {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
 		}
 		return fmt.Errorf("neutral: sending event failed: %w", scrub(err, tok))

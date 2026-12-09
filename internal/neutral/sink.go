@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
-	"github.com/mercadoalex/titanops/shared/titanops-events"
+	events "github.com/mercadoalex/titanops/shared/titanops-events"
 
 	"github.com/mercadoalex/db-sensor-operator/internal/sink"
 )
@@ -109,8 +109,7 @@ func (s *Sink) Alert(ctx context.Context, a sink.Alert) error {
 	e, err := s.mapper.AlertFired(a, id)
 	if err != nil {
 		s.refused.Add(1)
-		var re *RefusedError
-		if errors.As(err, &re) {
+		if re, ok := errors.AsType[*RefusedError](err); ok {
 			// Only the field and code of each violation are logged, never a value.
 			for _, v := range re.Violations {
 				s.log.Info("Dropped alert event", "field", v.Field, "code", v.Code)
