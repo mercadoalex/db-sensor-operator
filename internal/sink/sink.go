@@ -119,6 +119,14 @@ func NewCompositeSink(sinks ...Sink) *CompositeSink {
 	return &CompositeSink{sinks: sinks}
 }
 
+// With returns a new CompositeSink with extra appended after the existing sinks. The
+// receiver is not modified.
+func (c *CompositeSink) With(extra Sink) *CompositeSink {
+	sinks := make([]Sink, 0, len(c.sinks)+1)
+	sinks = append(sinks, c.sinks...)
+	return &CompositeSink{sinks: append(sinks, extra)}
+}
+
 // Len reports how many active sinks the composite holds.
 func (c *CompositeSink) Len() int {
 	return len(c.sinks)

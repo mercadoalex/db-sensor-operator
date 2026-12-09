@@ -334,6 +334,15 @@ just change `spec.transport.type: kafka` and fill in the CR's `kafka` block — 
 downstream only sees a `CDCEvent`. It is orthogonal to `spec.sink` (the metrics/alerts output). See
 [ADR-012](docs/adr/ADR-012-event-transport-http-default-kafka-optional.md).
 
+### Neutral titanops events (optional, off by default)
+
+The operator can emit each fired alert as a neutral titanops event. Status: 🟡 built
+(code and unit tests, not run end to end); the receiving side (gateway ingest and channel
+authentication, F3 and F3.8) is ⚪ planned. Events are `unauthenticated`. With no
+`TITANOPS_EVENTS_MODE` set the mode is `disabled`: nothing is built and nothing is sent.
+Modes, variables, severity mapping and evidence keys are in
+[docs/neutral-events.md](docs/neutral-events.md).
+
 ### NetworkPolicy & CNI
 
 The chart can **optionally** deploy a `NetworkPolicy` that restricts ingress to the operator's metrics

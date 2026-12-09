@@ -42,6 +42,7 @@ import (
 	"github.com/mercadoalex/db-sensor-operator/internal/deployer"
 	"github.com/mercadoalex/db-sensor-operator/internal/health"
 	"github.com/mercadoalex/db-sensor-operator/internal/metrics"
+	"github.com/mercadoalex/db-sensor-operator/internal/neutral"
 	"github.com/mercadoalex/db-sensor-operator/internal/sink"
 )
 
@@ -67,6 +68,10 @@ type DatabaseSensorReconciler struct {
 	// health.NewChecker(r.Client, r.Lag) inline so envtest exercises the health
 	// path without changing the test harness.
 	Health *health.Checker
+
+	// NeutralSink emits alerts as neutral titanops events. OPTIONAL: nil unless
+	// TITANOPS_EVENTS_MODE is dryrun or http (default disabled, so nothing changes).
+	NeutralSink sink.Sink
 
 	// Dashboard is the operator-wide dashboard enablement gate and DashboardBuf is
 	// the recent-events ring buffer (Task 14/15, DECISION A+B). Both are OPTIONAL
@@ -439,11 +444,16 @@ func (r *DatabaseSensorReconciler) maybeAlert(ctx context.Context, sensor *senso
 			log.Error(buildErr, "Failed to build alert sinks", "sensor", sensor.Name)
 		}
 	}
+	if r.NeutralSink != nil {
+		composite = composite.With(r.NeutralSink)
+	}
 	if composite.Len() == 0 {
 		return 0
 	}
 
-	if err := composite.Alert(ctx, alert); err != nil {
+	// The sensor identity reaches the neutral sink through the context, so the Alert
+	// struct (and the webhook JSON built from it) is unchanged.
+	if err := composite.Alert(neutral.WithSensor(ctx, sensor.Namespace, sensor.Name), alert); err != nil {
 		// Non-blocking: a sink failure is logged, never fails the reconcile.
 		log.Error(err, "Failed to deliver alert to one or more sinks",
 			"alert", alert.Name, "sensor", sensor.Name)

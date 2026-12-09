@@ -202,6 +202,9 @@ items moved down, the trust fixes and the conversations moved up.
 Tracked so they aren't lost, but not prioritized:
 
 - `Metric.Push` to sinks is built but not driven (only alert fan-out is wired).
+- Neutral titanops events (F2.3): 🟡 built (alert mapping, dryrun and http emitters, off by
+  default, not run end to end); gateway ingest and channel authentication (F3, F3.8) and the
+  phase-changed event are ⚪ planned. See [docs/neutral-events.md](docs/neutral-events.md).
 - Thresholds are now per-sensor spec-configurable via `spec.thresholds` (the
   constants remain the defaults); per-table thresholds are still future (see Tier 1).
 - Full real-database demo (Postgres + official Debezium Operator) — the synthetic
