@@ -5,3 +5,10 @@ title = "db-sensor-operator gitleaks config"
 
 [extend]
 useDefault = true
+
+# Fake values that the secret-screen tests must see being rejected. Path AND exact value.
+[[allowlists]]
+description = "neutral event secret-screen test vectors (not real credentials)"
+condition = "AND"
+paths = ['''internal/neutral/emitter_test\.go''', '''internal/neutral/mapper_test\.go''']
+regexes = ['''abcdefgh1234''', '''abcd1234efgh''']

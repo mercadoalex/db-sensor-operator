@@ -236,3 +236,14 @@ func allowLoopbackWebhooks(t *testing.T) {
 	SetWebhookPolicy(WebhookPolicy{AllowPrivateNetworks: true, AllowInsecureHTTP: true})
 	t.Cleanup(func() { SetWebhookPolicy(old) })
 }
+
+func TestCompositeSinkWithAppendsWithoutMutating(t *testing.T) {
+	a, b := &fakeSink{name: "a"}, &fakeSink{name: "b"}
+	base := NewCompositeSink(a)
+	extended := base.With(b)
+	assert.Equal(t, 1, base.Len())
+	assert.Equal(t, 2, extended.Len())
+	require.NoError(t, extended.Alert(context.Background(), Alert{}))
+	assert.True(t, a.alertCalled)
+	assert.True(t, b.alertCalled)
+}

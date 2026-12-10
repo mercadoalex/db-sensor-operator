@@ -54,6 +54,7 @@ import (
 	"github.com/mercadoalex/db-sensor-operator/internal/httpauth"
 	"github.com/mercadoalex/db-sensor-operator/internal/inspection"
 	"github.com/mercadoalex/db-sensor-operator/internal/metrics"
+	"github.com/mercadoalex/db-sensor-operator/internal/neutral"
 	"github.com/mercadoalex/db-sensor-operator/internal/sink"
 	// +kubebuilder:scaffold:imports
 )
@@ -280,9 +281,24 @@ func main() {
 	gate := &dashboard.Gate{}
 	pipeline := &events.Pipeline{Exporter: exp, Lag: lag, Recorder: buf}
 
+	// Neutral titanops events (F2.3). Disabled by default: with no TITANOPS_EVENTS_MODE the
+	// sink is nil and nothing is built, started or sent. Events are unauthenticated and
+	// nothing receives them until the gateway ingest endpoint exists (F3).
+	neutralSink, closeNeutral, err := neutral.NewFromEnv(os.Getenv, ctrl.Log.WithName("neutral-events"))
+	if err != nil {
+		setupLog.Error(err, "Invalid TITANOPS_EVENTS_* configuration")
+		os.Exit(1)
+	}
+	var neutralAlerts sink.Sink // stays a nil interface when disabled
+	if neutralSink != nil {
+		neutralAlerts = neutralSink
+		setupLog.Info("Neutral event emission is enabled", "mode", os.Getenv(neutral.EnvMode))
+	}
+
 	if err := (&controller.DatabaseSensorReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		NeutralSink: neutralAlerts,
+		Client:      mgr.GetClient(),
+		Scheme:      mgr.GetScheme(),
 		// The inspection Job runs /inspector from this same image. Empty when the operator is not
 		// deployed with the chart; an enabled inspection then says so instead of failing.
 		InspectorImage:      os.Getenv("OPERATOR_IMAGE"),
@@ -372,6 +388,8 @@ func main() {
 	setupLog.Info("Starting manager")
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "Failed to run manager")
+		closeNeutral()
 		os.Exit(1)
 	}
+	closeNeutral()
 }
