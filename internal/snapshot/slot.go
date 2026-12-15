@@ -67,6 +67,9 @@ type SlotFacts struct {
 	// 13+), or UnknownBytes. The server reports it only when retention is capped, and it is
 	// negative once the cap is exceeded.
 	SafeWALBytes int64
+	// RetainedGrowthStreak is how many consecutive inspections found RetainedBytes larger than
+	// the one before. 0 when unknown or when it did not grow.
+	RetainedGrowthStreak int
 }
 
 // Level is how serious a finding is.
@@ -91,7 +94,13 @@ const (
 	CodeSlotLost                   = "SlotLost"
 	CodeRetentionExtended          = "RetentionExtended"
 	CodeRetentionExtendedUnbounded = "RetentionExtendedUnbounded"
+	CodeRetentionGrowing           = "RetentionGrowing"
 )
+
+// GrowthStreakWarn is how many consecutive inspections must find the retained WAL larger than
+// before for the slot to be called growing. One rise is normal (WAL piles up until a
+// checkpoint or the consumer's next confirm); a run of them means the consumer is not keeping up.
+const GrowthStreakWarn = 3
 
 // SlotRisk is the diagnosis of the replication slot.
 type SlotRisk struct {
@@ -153,6 +162,10 @@ func DiagnoseSlot(server ServerFacts, slot *SlotFacts) SlotRisk {
 		return SlotRisk{LevelWarning, CodeRetentionExtended, fmt.Sprintf(
 			"Slot %s has wal_status=extended (its required WAL is beyond max_wal_size but still retained); %s",
 			slot.Name, boundText(server))}
+	case slot.RetainedGrowthStreak >= GrowthStreakWarn:
+		return SlotRisk{LevelWarning, CodeRetentionGrowing, fmt.Sprintf(
+			"the WAL retained for slot %q grew in each of the last %d inspections, so the connector is not keeping up with the writes; %s",
+			slot.Name, GrowthStreakWarn, boundText(server))}
 	case !slot.Active:
 		return SlotRisk{LevelWarning, CodeSlotInactive, fmt.Sprintf(
 			"replication slot %q is inactive (no connector attached); %s", slot.Name, boundText(server))}

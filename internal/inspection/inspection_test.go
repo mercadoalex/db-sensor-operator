@@ -389,3 +389,53 @@ func TestStatusIsValidJSON(t *testing.T) {
 		assert.Regexp(t, `^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$`, c.Reason, "a valid condition reason")
 	}
 }
+
+func slotAt(retained *int64) *sensoriov1.InspectionStatus {
+	return statusWith(&sensoriov1.SlotInspection{Name: "s1", Active: true, WALStatus: "reserved", RetainedBytes: retained}, new(int64(-1)))
+}
+
+// Three rises in a row on an unbounded slot turn SlotHealthy into RetentionGrowing, which is the
+// gap the backpressure experiment found.
+func TestTrackGrowthRaisesTheSlotWarningAfterAStreak(t *testing.T) {
+	sensor := &sensoriov1.DatabaseSensor{}
+	readings := []int64{64 << 10, 413 << 10, 720 << 10, 1029 << 10, 1337 << 10}
+	var prev *sensoriov1.InspectionStatus
+	var codes []string
+	for _, r := range readings {
+		cur := slotAt(new(r))
+		TrackGrowth(prev, cur)
+		_, conds := Evaluate(sensor, cur)
+		codes = append(codes, cond(conds, ConditionSlotRetention).Reason)
+		prev = cur
+	}
+	assert.Equal(t, []string{"SlotHealthy", "SlotHealthy", "SlotHealthy", "RetentionGrowing", "RetentionGrowing"}, codes)
+}
+
+func TestTrackGrowthResets(t *testing.T) {
+	grown := slotAt(new(int64(200)))
+	grown.Postgres.ReplicationSlot.RetainedGrowthStreak = 2
+
+	cur := slotAt(new(int64(100)))
+	TrackGrowth(grown, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "a drop resets")
+
+	cur = slotAt(new(int64(200)))
+	TrackGrowth(grown, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "equal is not growth")
+
+	cur = slotAt(nil)
+	TrackGrowth(grown, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "unknown resets")
+
+	cur = slotAt(new(int64(300)))
+	TrackGrowth(&sensoriov1.InspectionStatus{Error: "boom"}, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "a failed previous inspection resets")
+
+	cur = slotAt(new(int64(300)))
+	TrackGrowth(nil, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "no previous inspection")
+
+	cur = slotAt(new(int64(300)))
+	TrackGrowth(grown, cur)
+	assert.Equal(t, int32(3), cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "growth adds one")
+}

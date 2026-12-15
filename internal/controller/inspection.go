@@ -195,6 +195,9 @@ func inspectionResult(sensor *sensoriov1.DatabaseSensor, message string, at meta
 	}
 
 	st := inspection.ToStatus(res, at, generation)
+	if sensor.Status.Snapshot != nil {
+		inspection.TrackGrowth(sensor.Status.Snapshot.Inspection, st)
+	}
 	plan, conds := inspection.Evaluate(sensor, st)
 	return inspectionOutcome{apply: func(s *sensoriov1.DatabaseSensor) {
 		snap := ensureSnapshotStatus(s)
