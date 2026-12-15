@@ -373,3 +373,16 @@ func TestCheckerNoEventFailViaClock(t *testing.T) {
 	assert.Equal(t, phaseFailed, res.Phase)
 	assert.Equal(t, ReasonNoEventsStale, res.Ready.Reason)
 }
+
+// A running pod that has never produced an event stays Pending, and nothing escalates it.
+// decidePhase gets no clock for "how long has the pod been running", so even a huge
+// sinceLastEvent or lag cannot move it while haveEvent is false. This pins the behavior found by
+// reading the code (HANDOFF, pending item 1) so a change to it is a decision, not an accident.
+func TestDecidePhaseRunningPodWithNoEventEverStaysPending(t *testing.T) {
+	in := phaseInputs{childExists: true, podRunning: true, haveEvent: false, sinceLastEvent: 24 * time.Hour, lag: 24 * time.Hour}
+	phase, set := dp(in)
+	assert.Equal(t, PhasePending, phase)
+	assert.Equal(t, metav1.ConditionFalse, set.receivingEvents.Status)
+	assert.Equal(t, ReasonNoEventsYet, set.receivingEvents.Reason)
+	assert.Equal(t, metav1.ConditionUnknown, set.ready.Status, "Ready stays Unknown, not False")
+}
