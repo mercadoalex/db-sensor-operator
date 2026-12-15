@@ -369,6 +369,16 @@ type InspectionConfig struct {
 	// +kubebuilder:validation:Minimum=5
 	// +kubebuilder:validation:Maximum=300
 	TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
+
+	// retentionGrowthInspections is how many inspections in a row must find the WAL retained by
+	// the replication slot larger than before for SlotRetentionHealthy to turn False with reason
+	// RetentionGrowing. A lower value warns sooner and more often; with intervalSeconds 600 the
+	// default of 3 means about 30 minutes of growth.
+	// +optional
+	// +kubebuilder:default=3
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:Maximum=50
+	RetentionGrowthInspections *int32 `json:"retentionGrowthInspections,omitempty"`
 }
 
 // DatabaseSensorStatus defines the observed state of DatabaseSensor.

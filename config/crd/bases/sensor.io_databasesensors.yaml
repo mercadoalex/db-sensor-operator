@@ -274,6 +274,17 @@ spec:
                         x-kubernetes-validations:
                         - message: intervalSeconds must be 0 or at least 60
                           rule: self == 0 || self >= 60
+                      retentionGrowthInspections:
+                        default: 3
+                        description: |-
+                          retentionGrowthInspections is how many inspections in a row must find the WAL retained by
+                          the replication slot larger than before for SlotRetentionHealthy to turn False with reason
+                          RetentionGrowing. A lower value warns sooner and more often; with intervalSeconds 600 the
+                          default of 3 means about 30 minutes of growth.
+                        format: int32
+                        maximum: 50
+                        minimum: 2
+                        type: integer
                       timeoutSeconds:
                         default: 30
                         description: |-

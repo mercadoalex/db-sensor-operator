@@ -70,6 +70,17 @@ type SlotFacts struct {
 	// RetainedGrowthStreak is how many consecutive inspections found RetainedBytes larger than
 	// the one before. 0 when unknown or when it did not grow.
 	RetainedGrowthStreak int
+	// GrowthStreakLimit is the streak at which the slot is called growing. 0 or less means
+	// GrowthStreakWarn.
+	GrowthStreakLimit int
+}
+
+// growthLimit is the streak that raises RetentionGrowing for this slot.
+func (s *SlotFacts) growthLimit() int {
+	if s.GrowthStreakLimit > 0 {
+		return s.GrowthStreakLimit
+	}
+	return GrowthStreakWarn
 }
 
 // Level is how serious a finding is.
@@ -97,8 +108,8 @@ const (
 	CodeRetentionGrowing           = "RetentionGrowing"
 )
 
-// GrowthStreakWarn is how many consecutive inspections must find the retained WAL larger than
-// before for the slot to be called growing. One rise is normal (WAL piles up until a
+// GrowthStreakWarn is the default of how many consecutive inspections must find the retained WAL
+// larger than before for the slot to be called growing (spec.snapshot.inspection.retentionGrowthInspections). One rise is normal (WAL piles up until a
 // checkpoint or the consumer's next confirm); a run of them means the consumer is not keeping up.
 const GrowthStreakWarn = 3
 
@@ -162,10 +173,10 @@ func DiagnoseSlot(server ServerFacts, slot *SlotFacts) SlotRisk {
 		return SlotRisk{LevelWarning, CodeRetentionExtended, fmt.Sprintf(
 			"Slot %s has wal_status=extended (its required WAL is beyond max_wal_size but still retained); %s",
 			slot.Name, boundText(server))}
-	case slot.RetainedGrowthStreak >= GrowthStreakWarn:
+	case slot.RetainedGrowthStreak >= slot.growthLimit():
 		return SlotRisk{LevelWarning, CodeRetentionGrowing, fmt.Sprintf(
 			"the WAL retained for slot %q grew in each of the last %d inspections, so the connector is not keeping up with the writes; %s",
-			slot.Name, GrowthStreakWarn, boundText(server))}
+			slot.Name, slot.growthLimit(), boundText(server))}
 	case !slot.Active:
 		return SlotRisk{LevelWarning, CodeSlotInactive, fmt.Sprintf(
 			"replication slot %q is inactive (no connector attached); %s", slot.Name, boundText(server))}

@@ -440,3 +440,23 @@ func TestTrackGrowthResets(t *testing.T) {
 	TrackGrowth(grown, cur)
 	assert.Equal(t, int32(3), cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "growth adds one")
 }
+
+// spec.snapshot.inspection.retentionGrowthInspections replaces the default streak of 3.
+func TestEvaluateUsesTheConfiguredGrowthLimit(t *testing.T) {
+	sensor := newSensor()
+	sensor.Spec.Snapshot.Inspection.RetentionGrowthInspections = new(int32(5))
+	st := slotAt(new(int64(1 << 20)))
+
+	st.Postgres.ReplicationSlot.RetainedGrowthStreak = 4
+	_, conds := Evaluate(sensor, st)
+	assert.Equal(t, snapshot.CodeSlotHealthy, cond(conds, ConditionSlotRetention).Reason)
+
+	st.Postgres.ReplicationSlot.RetainedGrowthStreak = 5
+	_, conds = Evaluate(sensor, st)
+	assert.Equal(t, snapshot.CodeRetentionGrowing, cond(conds, ConditionSlotRetention).Reason)
+
+	sensor.Spec.Snapshot.Inspection.RetentionGrowthInspections = new(int32(1))
+	st.Postgres.ReplicationSlot.RetainedGrowthStreak = 2
+	_, conds = Evaluate(sensor, st)
+	assert.Equal(t, snapshot.CodeSlotHealthy, cond(conds, ConditionSlotRetention).Reason, "an invalid value falls back to 3")
+}

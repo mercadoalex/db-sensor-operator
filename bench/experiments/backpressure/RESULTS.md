@@ -61,3 +61,31 @@ unbuilt.
 - Bounded `max_slot_wal_keep_size` (would reach `unreserved`/`lost`; tested separately in the slot work).
 - Confirmed recovery after relief (window too short).
 - One run, no variance.
+
+## Rerun after the growth diagnosis (2026-12-15)
+
+Run after PR #44, which added `retainedGrowthStreak` and the `RetentionGrowing` reason. Same
+cluster and slow sink, `max_slot_wal_keep_size = -1`, inspection every 60 s, 2000 rows per tick,
+ticks 70 s apart (so each tick spans about one inspection). One run.
+
+| reading | retainedBytes | streak | SlotRetentionHealthy |
+|---|---|---|---|
+| baseline | 36096 | 0 | True / SlotHealthy |
+| tick 1 | 389800 | 2 | True / SlotHealthy |
+| tick 2 | 737120 | 3 | **False / RetentionGrowing** |
+| tick 3 | 1080128 | 4 | False / RetentionGrowing |
+| tick 6 | 2073168 | 8 | False / RetentionGrowing |
+| relief 1 (fast sink restored) | 2037512 | 0 | True / SlotHealthy |
+| relief 2 to 4 | 2037616 to 2037720 | 1, 2, 0 | False / SlotInactive |
+
+**The gap is closed for growth:** the condition turned `RetentionGrowing` about 3 minutes into
+the growth, at the third growing inspection, where before it stayed `SlotHealthy` throughout.
+
+**Also seen:**
+- Streak 2 at tick 1: an inspection ran between the baseline read and the first insert and the
+  WAL had already grown (Debezium's own writes), so the streak can start before user writes.
+- After relief the slot went inactive while Debezium reattached, and the retained WAL rose by
+  about 104 bytes per inspection (heartbeat-sized). Any growth counts, so a slot growing by bytes
+  can reach the streak too. Not seen here because one equal reading reset it, but possible; a
+  minimum growth in bytes would avoid it. Not built.
+- Retained WAL still did not fall within 4 minutes of relief (as in the first run).
