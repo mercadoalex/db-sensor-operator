@@ -567,6 +567,13 @@ spec:
                                   not only the captured tables.
                                 format: int64
                                 type: integer
+                              retainedGrowthStreak:
+                                description: |-
+                                  retainedGrowthStreak is how many consecutive inspections, up to this one, found
+                                  retainedBytes larger than in the inspection before. It goes back to 0 when retainedBytes
+                                  does not grow, or when a reading is missing. One reading cannot show a trend; this can.
+                                format: int32
+                                type: integer
                               safeWalSize:
                                 description: |-
                                   safeWalSize is PostgreSQL's own margin before the slot is at risk, in bytes. It is negative

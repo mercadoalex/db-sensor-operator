@@ -80,6 +80,29 @@ func TestDiagnoseSlot(t *testing.T) {
 
 // The message goes into a status condition, so it must not change while the situation does
 // not. Retained bytes and lag grow on every probe; they are facts, not part of the message.
+func TestDiagnoseSlotGrowth(t *testing.T) {
+	grow := func(streak int, active bool, status string) *SlotFacts {
+		s := slot(active, status, 5<<20)
+		s.RetainedGrowthStreak = streak
+		return s
+	}
+	// The case found by the backpressure experiment: unbounded, wal_status reserved, growing.
+	got := DiagnoseSlot(unlimited(), grow(GrowthStreakWarn, true, "reserved"))
+	assert.Equal(t, LevelWarning, got.Level)
+	assert.Equal(t, CodeRetentionGrowing, got.Code)
+	assert.Contains(t, got.Reason, "not keeping up")
+	assert.Contains(t, got.Reason, "unbounded")
+
+	assert.Equal(t, CodeSlotHealthy, DiagnoseSlot(unlimited(), grow(GrowthStreakWarn-1, true, "reserved")).Code, "below the streak it is healthy")
+	assert.Equal(t, CodeSlotHealthy, DiagnoseSlot(capped(4*gib), grow(0, true, "reserved")).Code)
+	assert.Equal(t, CodeRetentionGrowing, DiagnoseSlot(capped(4*gib), grow(5, false, "reserved")).Code, "growth outranks inactive")
+	assert.Equal(t, CodeSlotLost, DiagnoseSlot(capped(4*gib), grow(5, false, "lost")).Code, "critical states still win")
+	assert.Equal(t, CodeRetentionExtendedUnbounded, DiagnoseSlot(unlimited(), grow(5, true, "extended")).Code, "extended keeps its own message")
+
+	// The streak must not change the message, or the condition would be rewritten on every probe.
+	assert.Equal(t, DiagnoseSlot(unlimited(), grow(3, true, "reserved")), DiagnoseSlot(unlimited(), grow(9, true, "reserved")))
+}
+
 func TestDiagnoseSlotMessageIgnoresVolatileNumbers(t *testing.T) {
 	for _, status := range []string{"reserved", "extended", "unreserved", "lost"} {
 		for _, active := range []bool{true, false} {

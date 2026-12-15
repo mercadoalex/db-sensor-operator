@@ -32,9 +32,10 @@ import (
 )
 
 const (
-	tblOrders = "public.orders"
-	walLogic  = "logical"
-	testImage = "img"
+	tblOrders   = "public.orders"
+	walLogic    = "logical"
+	testImage   = "img"
+	walReserved = "reserved"
 )
 
 func newSensor() *sensoriov1.DatabaseSensor {
@@ -171,7 +172,7 @@ func okResult(t *testing.T) string {
 	t.Helper()
 	b, err := snapshot.Encode(snapshot.NewResult(snapshot.Facts{
 		Server: snapshot.ServerFacts{Version: 160015, WALLevel: walLogic, MaxSlotWALKeepSizeKnown: true, MaxSlotWALKeepSizeBytes: snapshot.UnlimitedBytes},
-		Slot: &snapshot.SlotFacts{Name: "prod_orders_cdc", Found: true, Active: true, WALStatus: "reserved",
+		Slot: &snapshot.SlotFacts{Name: "prod_orders_cdc", Found: true, Active: true, WALStatus: walReserved,
 			RetainedBytes: 0, ConfirmedLagBytes: snapshot.UnknownBytes, SafeWALBytes: snapshot.UnknownBytes},
 		Tables: []snapshot.TableFacts{
 			{Table: tblOrders, Found: true, EstimatedRows: 151000, EstimateReliable: true, CanWrite: true},
@@ -288,7 +289,7 @@ func TestEvaluateNothingWithoutFacts(t *testing.T) {
 }
 
 func TestEvaluateConditions(t *testing.T) {
-	healthy := &sensoriov1.SlotInspection{Name: "prod_orders_cdc", Active: true, WALStatus: "reserved", RetainedBytes: new(int64(1 << 20))}
+	healthy := &sensoriov1.SlotInspection{Name: "prod_orders_cdc", Active: true, WALStatus: walReserved, RetainedBytes: new(int64(1 << 20))}
 
 	_, conds := Evaluate(newSensor(), statusWith(healthy, new(int64(-1)),
 		sensoriov1.TableInspection{Name: tblOrders, Found: true, EstimateReliable: true}))
@@ -388,4 +389,54 @@ func TestStatusIsValidJSON(t *testing.T) {
 		assert.NotEmpty(t, c.Reason, c.Type)
 		assert.Regexp(t, `^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$`, c.Reason, "a valid condition reason")
 	}
+}
+
+func slotAt(retained *int64) *sensoriov1.InspectionStatus {
+	return statusWith(&sensoriov1.SlotInspection{Name: "s1", Active: true, WALStatus: walReserved, RetainedBytes: retained}, new(int64(-1)))
+}
+
+// Three rises in a row on an unbounded slot turn SlotHealthy into RetentionGrowing, which is the
+// gap the backpressure experiment found.
+func TestTrackGrowthRaisesTheSlotWarningAfterAStreak(t *testing.T) {
+	sensor := &sensoriov1.DatabaseSensor{}
+	readings := []int64{64 << 10, 413 << 10, 720 << 10, 1029 << 10, 1337 << 10}
+	var prev *sensoriov1.InspectionStatus
+	codes := make([]string, 0, len(readings))
+	for _, r := range readings {
+		cur := slotAt(new(r))
+		TrackGrowth(prev, cur)
+		_, conds := Evaluate(sensor, cur)
+		codes = append(codes, cond(conds, ConditionSlotRetention).Reason)
+		prev = cur
+	}
+	assert.Equal(t, []string{snapshot.CodeSlotHealthy, snapshot.CodeSlotHealthy, snapshot.CodeSlotHealthy, snapshot.CodeRetentionGrowing, snapshot.CodeRetentionGrowing}, codes)
+}
+
+func TestTrackGrowthResets(t *testing.T) {
+	grown := slotAt(new(int64(200)))
+	grown.Postgres.ReplicationSlot.RetainedGrowthStreak = 2
+
+	cur := slotAt(new(int64(100)))
+	TrackGrowth(grown, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "a drop resets")
+
+	cur = slotAt(new(int64(200)))
+	TrackGrowth(grown, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "equal is not growth")
+
+	cur = slotAt(nil)
+	TrackGrowth(grown, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "unknown resets")
+
+	cur = slotAt(new(int64(300)))
+	TrackGrowth(&sensoriov1.InspectionStatus{Error: "boom"}, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "a failed previous inspection resets")
+
+	cur = slotAt(new(int64(300)))
+	TrackGrowth(nil, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "no previous inspection")
+
+	cur = slotAt(new(int64(300)))
+	TrackGrowth(grown, cur)
+	assert.Equal(t, int32(3), cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "growth adds one")
 }

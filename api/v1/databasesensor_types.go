@@ -560,6 +560,12 @@ type SlotInspection struct {
 	// retainedBytes, so it carries information the other two do not.
 	// +optional
 	SafeWALSize *int64 `json:"safeWalSize,omitempty"`
+
+	// retainedGrowthStreak is how many consecutive inspections, up to this one, found
+	// retainedBytes larger than in the inspection before. It goes back to 0 when retainedBytes
+	// does not grow, or when a reading is missing. One reading cannot show a trend; this can.
+	// +optional
+	RetainedGrowthStreak int32 `json:"retainedGrowthStreak,omitempty"`
 }
 
 // SnapshotPlan is what the backfill policy would do. It is not executed: no sink consumes

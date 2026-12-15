@@ -65,9 +65,10 @@ func Evaluate(sensor *sensoriov1.DatabaseSensor, st *sensoriov1.InspectionStatus
 	if s := pg.ReplicationSlot; s != nil {
 		slot = &snapshot.SlotFacts{
 			Name: s.Name, Found: true, Active: s.Active, WALStatus: s.WALStatus,
-			RetainedBytes:     orUnknown(s.RetainedBytes),
-			ConfirmedLagBytes: orUnknown(s.ConfirmedLagBytes),
-			SafeWALBytes:      orUnknown(s.SafeWALSize),
+			RetainedBytes:        orUnknown(s.RetainedBytes),
+			ConfirmedLagBytes:    orUnknown(s.ConfirmedLagBytes),
+			SafeWALBytes:         orUnknown(s.SafeWALSize),
+			RetainedGrowthStreak: int(s.RetainedGrowthStreak),
 		}
 	}
 
@@ -95,6 +96,32 @@ func Evaluate(sensor *sensoriov1.DatabaseSensor, st *sensoriov1.InspectionStatus
 		logicalDecodingCondition(pg),
 		tablesCondition(missing, st.Truncated),
 	}
+}
+
+// TrackGrowth sets the retained-WAL growth streak of the new inspection from the previous one.
+// The streak goes up by one when retainedBytes is larger than before and is 0 otherwise: a
+// missing reading on either side, a different slot, or a failed previous inspection all reset it.
+// Call it before Evaluate.
+func TrackGrowth(prev, cur *sensoriov1.InspectionStatus) {
+	now := slotOf(cur)
+	if now == nil {
+		return
+	}
+	now.RetainedGrowthStreak = 0
+	before := slotOf(prev)
+	if before == nil || before.Name != now.Name || before.RetainedBytes == nil || now.RetainedBytes == nil {
+		return
+	}
+	if *now.RetainedBytes > *before.RetainedBytes {
+		now.RetainedGrowthStreak = before.RetainedGrowthStreak + 1
+	}
+}
+
+func slotOf(st *sensoriov1.InspectionStatus) *sensoriov1.SlotInspection {
+	if st == nil || st.Error != "" || st.Postgres == nil {
+		return nil
+	}
+	return st.Postgres.ReplicationSlot
 }
 
 func orUnknown(v *int64) int64 {
