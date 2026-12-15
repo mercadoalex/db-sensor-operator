@@ -436,9 +436,17 @@ func TestTrackGrowthResets(t *testing.T) {
 	TrackGrowth(nil, cur)
 	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "no previous inspection")
 
-	cur = slotAt(new(int64(300)))
+	cur = slotAt(new(int64(304)))
 	TrackGrowth(grown, cur)
-	assert.Equal(t, int32(3), cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "growth adds one")
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "a heartbeat-sized rise (104 bytes) is not growth")
+
+	cur = slotAt(new(200 + snapshot.MinGrowthBytes - 1))
+	TrackGrowth(grown, cur)
+	assert.Zero(t, cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "just below the minimum")
+
+	cur = slotAt(new(200 + snapshot.MinGrowthBytes))
+	TrackGrowth(grown, cur)
+	assert.Equal(t, int32(3), cur.Postgres.ReplicationSlot.RetainedGrowthStreak, "growth of the minimum adds one")
 }
 
 // spec.snapshot.inspection.retentionGrowthInspections replaces the default streak of 3.

@@ -100,8 +100,8 @@ func Evaluate(sensor *sensoriov1.DatabaseSensor, st *sensoriov1.InspectionStatus
 }
 
 // TrackGrowth sets the retained-WAL growth streak of the new inspection from the previous one.
-// The streak goes up by one when retainedBytes is larger than before and is 0 otherwise: a
-// missing reading on either side, a different slot, or a failed previous inspection all reset it.
+// The streak goes up by one when retainedBytes grew by at least snapshot.MinGrowthBytes and is 0
+// otherwise: a smaller rise, a missing reading on either side, a different slot, or a failed previous inspection all reset it.
 // Call it before Evaluate.
 func TrackGrowth(prev, cur *sensoriov1.InspectionStatus) {
 	now := slotOf(cur)
@@ -113,7 +113,7 @@ func TrackGrowth(prev, cur *sensoriov1.InspectionStatus) {
 	if before == nil || before.Name != now.Name || before.RetainedBytes == nil || now.RetainedBytes == nil {
 		return
 	}
-	if *now.RetainedBytes > *before.RetainedBytes {
+	if *now.RetainedBytes-*before.RetainedBytes >= snapshot.MinGrowthBytes {
 		now.RetainedGrowthStreak = before.RetainedGrowthStreak + 1
 	}
 }

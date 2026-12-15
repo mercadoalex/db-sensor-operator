@@ -87,5 +87,6 @@ the growth, at the third growing inspection, where before it stayed `SlotHealthy
 - After relief the slot went inactive while Debezium reattached, and the retained WAL rose by
   about 104 bytes per inspection (heartbeat-sized). Any growth counts, so a slot growing by bytes
   can reach the streak too. Not seen here because one equal reading reset it, but possible; a
-  minimum growth in bytes would avoid it. Not built.
+  minimum growth in bytes avoids it. Built afterwards: a rise counts only from 64 KiB
+  (`snapshot.MinGrowthBytes`); not rerun in kind with it.
 - Retained WAL still did not fall within 4 minutes of relief (as in the first run).

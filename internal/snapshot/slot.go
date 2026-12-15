@@ -113,6 +113,12 @@ const (
 // checkpoint or the consumer's next confirm); a run of them means the consumer is not keeping up.
 const GrowthStreakWarn = 3
 
+// MinGrowthBytes is how much the retained WAL must grow between two inspections to count toward
+// the streak. Smaller rises are noise: in the kind rerun (bench/experiments/backpressure) an idle,
+// reattaching slot grew by about 104 bytes per inspection, while a real backlog grew by about
+// 340 kB per minute. 64 KiB sits between the two.
+const MinGrowthBytes int64 = 64 << 10
+
 // SlotRisk is the diagnosis of the replication slot.
 type SlotRisk struct {
 	Level Level
