@@ -69,6 +69,7 @@ func Evaluate(sensor *sensoriov1.DatabaseSensor, st *sensoriov1.InspectionStatus
 			ConfirmedLagBytes:    orUnknown(s.ConfirmedLagBytes),
 			SafeWALBytes:         orUnknown(s.SafeWALSize),
 			RetainedGrowthStreak: int(s.RetainedGrowthStreak),
+			GrowthStreakLimit:    growthLimit(sensor),
 		}
 	}
 
@@ -115,6 +116,19 @@ func TrackGrowth(prev, cur *sensoriov1.InspectionStatus) {
 	if *now.RetainedBytes > *before.RetainedBytes {
 		now.RetainedGrowthStreak = before.RetainedGrowthStreak + 1
 	}
+}
+
+// growthLimit reads spec.snapshot.inspection.retentionGrowthInspections. 0 means the default;
+// a value the CRD would reject (below 2) also falls back to it, as the other knobs do.
+func growthLimit(sensor *sensoriov1.DatabaseSensor) int {
+	if sensor == nil || sensor.Spec.Snapshot == nil || sensor.Spec.Snapshot.Inspection == nil {
+		return 0
+	}
+	v := sensor.Spec.Snapshot.Inspection.RetentionGrowthInspections
+	if v == nil || *v < 2 {
+		return 0
+	}
+	return int(*v)
 }
 
 func slotOf(st *sensoriov1.InspectionStatus) *sensoriov1.SlotInspection {

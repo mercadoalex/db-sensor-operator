@@ -99,6 +99,13 @@ func TestDiagnoseSlotGrowth(t *testing.T) {
 	assert.Equal(t, CodeSlotLost, DiagnoseSlot(capped(4*gib), grow(5, false, "lost")).Code, "critical states still win")
 	assert.Equal(t, CodeRetentionExtendedUnbounded, DiagnoseSlot(unlimited(), grow(5, true, "extended")).Code, "extended keeps its own message")
 
+	// A configured limit replaces the default and is named in the message.
+	custom := grow(4, true, "reserved")
+	custom.GrowthStreakLimit = 5
+	assert.Equal(t, CodeSlotHealthy, DiagnoseSlot(unlimited(), custom).Code, "4 is below a limit of 5")
+	custom.RetainedGrowthStreak = 5
+	assert.Contains(t, DiagnoseSlot(unlimited(), custom).Reason, "last 5 inspections")
+
 	// The streak must not change the message, or the condition would be rewritten on every probe.
 	assert.Equal(t, DiagnoseSlot(unlimited(), grow(3, true, "reserved")), DiagnoseSlot(unlimited(), grow(9, true, "reserved")))
 }
