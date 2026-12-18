@@ -32,6 +32,9 @@ After editing `api/v1/*_types.go` or kubebuilder markers, run `make manifests ge
 - Follow `.golangci.yml`. `make lint` must report 0 issues. `lll` and `goconst` are on, so keep lines short and name repeated strings.
 - Keep diagnosis logic as pure functions (see `snapshot.DiagnoseSlot`) with a table-driven test beside it.
 - A status condition message must not hold a value that changes on every probe (bytes, lag). Put those in status fields.
+- Reconcile must be idempotent. Re-fetch an object before updating it, and set owner references (`SetControllerReference`) on child resources.
+- Report health with `metav1.Condition` (see `docs/adr/ADR-011-hybrid-status-design.md`), and use `metav1.Time` for times.
+- Log messages start with a capital letter, have no final period, name the object type and use key-value pairs: `log.Info("Started database inspection", "job", name)`.
 - Every behavior change needs a test. Unit tests use testify; controller tests use envtest.
 
 ## Do not
