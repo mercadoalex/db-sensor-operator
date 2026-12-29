@@ -147,6 +147,9 @@ const terminationUnavailable = "termination reason unavailable"
 const (
 	msgNoEventsYet  = "No CDC events observed yet"
 	msgNoEventsWarn = "No CDC events received within the warning window"
+
+	msgNoFirstEventWarn = "The pod is running but no CDC event has ever been received within the first-event warning window"
+	msgNoFirstEventFail = "The pod is running but no CDC event has ever been received within the first-event failure timeout"
 )
 
 // ConditionInput carries the status/reason/message the reconciler turns into a
@@ -184,6 +187,12 @@ type Checker struct {
 	criticalLag time.Duration
 	noEventWarn time.Duration
 	noEventFail time.Duration
+
+	// First-event escalation (opt-in, off by default): how old the DebeziumServer
+	// child may get while its pod runs and no event has ever been seen. Zero or
+	// negative disables that level.
+	firstEventWarn time.Duration
+	firstEventFail time.Duration
 }
 
 // NewChecker returns a Checker using the real clock. lag may be nil (the event
@@ -224,6 +233,18 @@ func (ch *Checker) WithThresholds(t *sensoriov1.ThresholdConfig) *Checker {
 	return ch
 }
 
+// WithFirstEventTimeouts turns on the opt-in escalation for a sensor whose pod
+// runs but has never received an event. The age is measured from the
+// DebeziumServer child's creationTimestamp. warn raises Degraded and fail raises
+// Failed once the age reaches it (inclusive). A zero or negative value disables
+// that level; if this is never called both levels are off and a running pod with
+// no event stays Pending. It returns the receiver so it chains off NewChecker.
+func (ch *Checker) WithFirstEventTimeouts(warn, fail time.Duration) *Checker {
+	ch.firstEventWarn = warn
+	ch.firstEventFail = fail
+	return ch
+}
+
 // parseDurationOr returns the Go duration parsed from s, or def when s is empty,
 // unparseable, or non-positive. This mirrors the empty/unparseable→fallback
 // logic the reconciler uses for spec.dashboard.retention, so a malformed
@@ -240,6 +261,16 @@ func parseDurationOr(s string, def time.Duration) time.Duration {
 	return d
 }
 
+// FirstEventTimeouts reads spec.thresholds.firstEventWarn and firstEventFail.
+// Unlike the other thresholds these have no default: a nil block, an empty,
+// unparseable or non-positive value yields 0, which keeps that level off.
+func FirstEventTimeouts(t *sensoriov1.ThresholdConfig) (warn, fail time.Duration) {
+	if t == nil {
+		return 0, 0
+	}
+	return parseDurationOr(t.FirstEventWarn, 0), parseDurationOr(t.FirstEventFail, 0)
+}
+
 // phaseInputs is the pure decision input. No IO, no clock.
 type phaseInputs struct {
 	childExists    bool
@@ -249,6 +280,15 @@ type phaseInputs struct {
 	lag            time.Duration
 	haveEvent      bool
 	sinceLastEvent time.Duration
+
+	// First-event escalation inputs. They only matter while the pod runs and no
+	// event was ever seen. haveChildAge is false when the child has no
+	// creationTimestamp, so there is no age to escalate on. The two timeouts are
+	// zero (disabled) unless Check copies them in from the Checker.
+	haveChildAge   bool
+	childAge       time.Duration
+	firstEventWarn time.Duration
+	firstEventFail time.Duration
 }
 
 // conditionSet is the pure decision output alongside the Phase.
@@ -280,6 +320,15 @@ func (ch *Checker) Check(ctx context.Context, sensor *sensoriov1.DatabaseSensor)
 	} else {
 		in.childExists = true
 		in.podRunning, in.crashLoop, in.termMsg = readPodState(child)
+
+		// First-event escalation (opt-in): age of the child since creation. A
+		// missing creationTimestamp means no age; a future one (clock skew) is 0.
+		in.firstEventWarn = ch.firstEventWarn
+		in.firstEventFail = ch.firstEventFail
+		if created := child.GetCreationTimestamp(); !created.IsZero() {
+			in.haveChildAge = true
+			in.childAge = max(ch.now().Sub(created.Time), 0)
+		}
 	}
 
 	// Event signals from the LagTracker. Nil-safe: when the reconciler has no
@@ -375,6 +424,29 @@ func decidePhase(in phaseInputs, warningLag, criticalLag, noEventWarn, noEventFa
 
 	// --- ReceivingEvents + no-event clock ---
 	if !in.haveEvent {
+		// Opt-in escalation: a running pod that never produced an event, older
+		// than the configured first-event timeouts. Off unless the owner set them.
+		if in.haveChildAge {
+			switch {
+			case in.firstEventFail > 0 && in.childAge >= in.firstEventFail:
+				return phaseFailed, conditionSet{
+					debeziumAvailable: debeziumAvailable,
+					receivingEvents: ConditionInput{metav1.ConditionFalse, ReasonNoEventsTimeout,
+						msgNoFirstEventFail},
+					ready: ConditionInput{metav1.ConditionFalse, ReasonNoEventsStale,
+						msgNoFirstEventFail},
+				}
+			case in.firstEventWarn > 0 && in.childAge >= in.firstEventWarn:
+				return phaseDegraded, conditionSet{
+					debeziumAvailable: debeziumAvailable,
+					receivingEvents: ConditionInput{metav1.ConditionFalse, ReasonNoEventsTimeout,
+						msgNoFirstEventWarn},
+					ready: ConditionInput{metav1.ConditionFalse, ReasonNoEventsTimeout,
+						msgNoFirstEventWarn},
+				}
+			}
+		}
+
 		// Row 4: pod running but zero events ever → startup → Pending (NOT
 		// Degraded). This is why the checker keys off LastEvent().IsZero()
 		// rather than a large GetLag().

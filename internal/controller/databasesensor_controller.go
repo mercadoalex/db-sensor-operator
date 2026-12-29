@@ -244,6 +244,11 @@ func (r *DatabaseSensorReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		// used (injected r.Health or the inline default). WithThresholds is
 		// nil-safe, so a sensor with no thresholds set behaves exactly as before.
 		checker = checker.WithThresholds(sensor.Spec.Thresholds)
+		// First-event escalation is off unless the sensor sets it. It is applied on
+		// every reconcile, with 0 when unset, so a value from another sensor never
+		// stays on a shared checker.
+		firstWarn, firstFail := health.FirstEventTimeouts(sensor.Spec.Thresholds)
+		checker = checker.WithFirstEventTimeouts(firstWarn, firstFail)
 		res, herr := checker.Check(ctx, &sensor)
 		if herr != nil {
 			// Genuine API error: back off and retry WITHOUT touching status

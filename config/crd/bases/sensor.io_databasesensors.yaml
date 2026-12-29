@@ -321,6 +321,19 @@ spec:
                   and no-event warning/failure timeouts). Each field falls back to the
                   operator default when unset, so an omitted block keeps today's behaviour.
                 properties:
+                  firstEventFail:
+                    description: |-
+                      firstEventFail is the same wait, after which the sensor moves to Failed
+                      (for example "1h"). Unset means off.
+                    type: string
+                  firstEventWarn:
+                    description: |-
+                      firstEventWarn is how long a running Debezium pod may go without ever
+                      delivering a CDC event before the sensor moves to Degraded (for example
+                      "15m"). The age is counted from the creation of the DebeziumServer. Unset
+                      means off: a running pod with no event yet stays Pending, as before. Turn
+                      it on only for tables that are expected to change.
+                    type: string
                   lagCrit:
                     default: 2m
                     description: |-
