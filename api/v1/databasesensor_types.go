@@ -250,6 +250,19 @@ type ThresholdConfig struct {
 	// +optional
 	// +kubebuilder:default="30m"
 	NoEventFail string `json:"noEventFail,omitempty"`
+
+	// firstEventWarn is how long a running Debezium pod may go without ever
+	// delivering a CDC event before the sensor moves to Degraded (for example
+	// "15m"). The age is counted from the creation of the DebeziumServer. Unset
+	// means off: a running pod with no event yet stays Pending, as before. Turn
+	// it on only for tables that are expected to change.
+	// +optional
+	FirstEventWarn string `json:"firstEventWarn,omitempty"`
+
+	// firstEventFail is the same wait, after which the sensor moves to Failed
+	// (for example "1h"). Unset means off.
+	// +optional
+	FirstEventFail string `json:"firstEventFail,omitempty"`
 }
 
 // DashboardConfig configures the optional embedded dashboard.

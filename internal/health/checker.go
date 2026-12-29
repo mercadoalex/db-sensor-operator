@@ -261,6 +261,16 @@ func parseDurationOr(s string, def time.Duration) time.Duration {
 	return d
 }
 
+// FirstEventTimeouts reads spec.thresholds.firstEventWarn and firstEventFail.
+// Unlike the other thresholds these have no default: a nil block, an empty,
+// unparseable or non-positive value yields 0, which keeps that level off.
+func FirstEventTimeouts(t *sensoriov1.ThresholdConfig) (warn, fail time.Duration) {
+	if t == nil {
+		return 0, 0
+	}
+	return parseDurationOr(t.FirstEventWarn, 0), parseDurationOr(t.FirstEventFail, 0)
+}
+
 // phaseInputs is the pure decision input. No IO, no clock.
 type phaseInputs struct {
 	childExists    bool
